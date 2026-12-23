@@ -14,7 +14,9 @@ func main() {
 
 func print0() {
 	n := 65
-	s := string(n)
+	// 显式转 rune：string(int) 的语义是「按码点转字符」，
+	// 不是「数字转字符串」。写成 string(rune(n)) 让意图可读，也过 go vet。
+	s := string(rune(n))
 	fmt.Println(s) // 输出：A
 }
 

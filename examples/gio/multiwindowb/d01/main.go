@@ -65,3 +65,13 @@ func (wm *WindowManager) OpenWindow(title string) {
 		}
 	}()
 }
+
+// main
+//
+// 入口：先开第一个窗口，再把主线程交给 app.Main()。
+// 之前本包缺 main，go build ./... 直接失败。
+func main() {
+	wm := NewWindowManager()
+	wm.OpenWindow("多窗口实验")
+	app.Main()
+}

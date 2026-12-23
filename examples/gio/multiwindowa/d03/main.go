@@ -55,9 +55,12 @@ func (wa *WindowApp) Run() error {
 func main() {
 	var wg sync.WaitGroup
 
+	// 计数必须在启动 goroutine 之前登记，
+	// 否则 Add 与 Wait 之间存在竞争（go vet 会报）。
+	wg.Add(2)
+
 	go func() {
 		// 启动 Window 1
-		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			win1 := NewWindowApp("主窗口 (Window 1)")
@@ -65,7 +68,6 @@ func main() {
 		}()
 
 		// 启动 Window 2
-		wg.Add(1)
 		go func() {
 			defer wg.Done()
 			win2 := NewWindowApp("子窗口 (Window 2)")
