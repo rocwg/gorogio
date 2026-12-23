@@ -5,7 +5,6 @@ import (
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 
-	"github.com/rocwg/gorogio/element"
 	"github.com/rocwg/gorogio/style"
 )
 
@@ -75,7 +74,7 @@ func (b *Button) Update(
 // 构建 UI Element。
 func (b *Button) Element(
 	th *style.Theme,
-) element.Element {
+) layout.Widget {
 
 	return func(
 		gtx layout.Context,

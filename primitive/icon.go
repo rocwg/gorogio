@@ -4,14 +4,13 @@ import (
 	"gioui.org/layout"
 	"gioui.org/widget"
 
-	"github.com/rocwg/gorogio/element"
 	"github.com/rocwg/gorogio/style"
 )
 
 func Icon(
 	th *style.Theme,
 	data []byte,
-) element.Element {
+) layout.Widget {
 
 	return func(
 		gtx layout.Context,

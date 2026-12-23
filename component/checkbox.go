@@ -5,7 +5,6 @@ import (
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 
-	"github.com/rocwg/gorogio/element"
 	"github.com/rocwg/gorogio/style"
 )
 
@@ -57,7 +56,7 @@ func (c *Checkbox) Toggle() {
 // Element
 func (c *Checkbox) Element(
 	th *style.Theme,
-) element.Element {
+) layout.Widget {
 
 	return func(
 		gtx layout.Context,

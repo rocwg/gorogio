@@ -3,8 +3,6 @@ package container
 import (
 	"gioui.org/layout"
 	"gioui.org/unit"
-
-	"github.com/rocwg/gorogio/element"
 )
 
 // VerticalSpace
@@ -16,7 +14,7 @@ import (
 // SwiftUI: Spacer()
 func VerticalSpace(
 	height unit.Dp,
-) element.Element {
+) layout.Widget {
 
 	return func(
 		gtx layout.Context,
@@ -33,7 +31,7 @@ func VerticalSpace(
 // 水平方向占据固定空间。
 func HorizontalSpace(
 	width unit.Dp,
-) element.Element {
+) layout.Widget {
 
 	return func(
 		gtx layout.Context,

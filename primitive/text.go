@@ -4,8 +4,6 @@ import (
 	"gioui.org/layout"
 	"gioui.org/widget/material"
 	"github.com/rocwg/gorogio/style"
-
-	"github.com/rocwg/gorogio/element"
 )
 
 // Text 最基础文本元素
@@ -13,7 +11,7 @@ import (
 func H3(
 	th *style.Theme,
 	value string,
-) element.Element {
+) layout.Widget {
 
 	return func(
 		gtx layout.Context,
@@ -29,7 +27,7 @@ func H3(
 func Body(
 	th *style.Theme,
 	value string,
-) element.Element {
+) layout.Widget {
 
 	return func(
 		gtx layout.Context,

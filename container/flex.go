@@ -3,8 +3,6 @@ package container
 import (
 	"gioui.org/layout"
 	"gioui.org/unit"
-
-	"github.com/rocwg/gorogio/element"
 )
 
 // flexLayout 内部 Flex 引擎。
@@ -21,8 +19,8 @@ import (
 func flexLayout(
 	axis layout.Axis,
 	options Options,
-	children []element.Element,
-) element.Element {
+	children []layout.Widget,
+) layout.Widget {
 
 	return func(
 		gtx layout.Context,

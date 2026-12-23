@@ -3,8 +3,6 @@ package modifier
 import (
 	"gioui.org/layout"
 	"gioui.org/unit"
-
-	"github.com/rocwg/gorogio/element"
 )
 
 // Padding 给元素增加内边距。
@@ -17,8 +15,8 @@ import (
 // Gio: layout.Inset
 func Padding(
 	value unit.Dp,
-	child element.Element,
-) element.Element {
+	child layout.Widget,
+) layout.Widget {
 
 	return func(
 		gtx layout.Context,

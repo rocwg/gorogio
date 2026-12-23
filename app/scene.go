@@ -3,7 +3,6 @@ package app
 import (
 	"gioui.org/layout"
 
-	"github.com/rocwg/gorogio/element"
 	"github.com/rocwg/gorogio/style"
 )
 
@@ -32,7 +31,7 @@ type Scene interface {
 	//
 	// 一个页面的最终呈现
 	// 返回 UI Element Tree。
-	Element(th *style.Theme) element.Element
+	Element(th *style.Theme) layout.Widget
 
 	// Name Scene identity
 	Name() string

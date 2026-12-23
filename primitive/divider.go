@@ -8,7 +8,6 @@ import (
 	"gioui.org/op/paint"
 	"gioui.org/unit"
 
-	"github.com/rocwg/gorogio/element"
 	"github.com/rocwg/gorogio/style"
 )
 
@@ -24,7 +23,7 @@ import (
 // 无状态。
 func Divider(
 	th *style.Theme,
-) element.Element {
+) layout.Widget {
 
 	return func(
 		gtx layout.Context,

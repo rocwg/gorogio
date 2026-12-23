@@ -5,7 +5,6 @@ import (
 	"gioui.org/widget"
 	"gioui.org/widget/material"
 
-	"github.com/rocwg/gorogio/element"
 	"github.com/rocwg/gorogio/style"
 )
 
@@ -59,7 +58,7 @@ func (i *Input) SetValue(value string) {
 // 负责生成 UI 元素。
 func (i *Input) Element(
 	th *style.Theme,
-) element.Element {
+) layout.Widget {
 
 	return func(gtx layout.Context) layout.Dimensions {
 		return material.Editor(

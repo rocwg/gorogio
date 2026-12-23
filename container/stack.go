@@ -2,8 +2,6 @@ package container
 
 import (
 	"gioui.org/layout"
-
-	"github.com/rocwg/gorogio/element"
 )
 
 // Stack 层叠布局。
@@ -16,8 +14,8 @@ import (
 //
 // 用于: 背景、浮层、Badge、Floating Button
 func Stack(
-	children ...element.Element,
-) element.Element {
+	children ...layout.Widget,
+) layout.Widget {
 
 	return func(
 		gtx layout.Context,

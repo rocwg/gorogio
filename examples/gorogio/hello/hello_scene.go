@@ -7,7 +7,6 @@ import (
 	"github.com/rocwg/gorogio/app"
 	"github.com/rocwg/gorogio/component"
 	"github.com/rocwg/gorogio/container"
-	"github.com/rocwg/gorogio/element"
 	"github.com/rocwg/gorogio/modifier"
 	"github.com/rocwg/gorogio/primitive"
 	"github.com/rocwg/gorogio/style"
@@ -59,7 +58,7 @@ func (h *HelloScreen) Update(
 // 构建 UI Tree。
 func (h *HelloScreen) build(
 	th *style.Theme,
-) element.Element {
+) layout.Widget {
 
 	return container.Center(
 
@@ -99,7 +98,7 @@ func (h *HelloScreen) build(
 // 只负责 UI。
 func (h *HelloScreen) Element(
 	th *style.Theme,
-) element.Element {
+) layout.Widget {
 
 	return h.build(th)
 }

@@ -2,8 +2,6 @@ package container
 
 import (
 	"gioui.org/layout"
-
-	"github.com/rocwg/gorogio/element"
 )
 
 // Expand 让子元素占据剩余空间。
@@ -15,7 +13,7 @@ import (
 // SwiftUI: Spacer
 // Gio: layout.Flexed
 func Expand(
-	child element.Element,
+	child layout.Widget,
 ) layout.FlexChild {
 
 	return layout.Flexed(

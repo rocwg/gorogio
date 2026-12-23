@@ -3,7 +3,6 @@ package component
 import (
 	"gioui.org/layout"
 
-	"github.com/rocwg/gorogio/element"
 	"github.com/rocwg/gorogio/style"
 )
 
@@ -39,5 +38,5 @@ type Component interface {
 	// 生成 UI。
 	Element(
 		th *style.Theme,
-	) element.Element
+	) layout.Widget
 }

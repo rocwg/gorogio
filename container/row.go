@@ -2,8 +2,6 @@ package container
 
 import (
 	"gioui.org/layout"
-
-	"github.com/rocwg/gorogio/element"
 )
 
 // Row 水平布局容器。
@@ -16,8 +14,8 @@ import (
 // Gio: layout.Flex + Horizontal
 func Row(
 	options Options,
-	children ...element.Element,
-) element.Element {
+	children ...layout.Widget,
+) layout.Widget {
 
 	return flexLayout(
 		layout.Horizontal,

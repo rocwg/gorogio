@@ -2,8 +2,6 @@ package container
 
 import (
 	"gioui.org/layout"
-
-	"github.com/rocwg/gorogio/element"
 )
 
 // Center
@@ -19,8 +17,8 @@ import (
 // Gio:
 // layout.Center
 func Center(
-	child element.Element,
-) element.Element {
+	child layout.Widget,
+) layout.Widget {
 
 	return func(
 		gtx layout.Context,

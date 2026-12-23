@@ -7,7 +7,6 @@ import (
 	"gioui.org/unit"
 
 	"github.com/rocwg/gorogio/container"
-	"github.com/rocwg/gorogio/element"
 	"github.com/rocwg/gorogio/primitive"
 	"github.com/rocwg/gorogio/style"
 )
@@ -59,7 +58,7 @@ func (c *Counter) Value() int {
 
 func (c *Counter) Element(
 	th *style.Theme,
-) element.Element {
+) layout.Widget {
 
 	return container.Column(
 		container.Options{

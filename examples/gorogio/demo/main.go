@@ -9,7 +9,6 @@ import (
 	"gioui.org/op"
 
 	"github.com/rocwg/gorogio/container"
-	"github.com/rocwg/gorogio/element"
 	"github.com/rocwg/gorogio/modifier"
 	"github.com/rocwg/gorogio/primitive"
 	"github.com/rocwg/gorogio/style"
@@ -49,7 +48,7 @@ func run(w *app.Window) error {
 
 func page(
 	th *style.Theme,
-) element.Element {
+) layout.Widget {
 
 	return container.Column(
 

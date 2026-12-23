@@ -8,7 +8,6 @@ import (
 
 	"github.com/rocwg/gorogio/component"
 	"github.com/rocwg/gorogio/container"
-	"github.com/rocwg/gorogio/element"
 	"github.com/rocwg/gorogio/modifier"
 	"github.com/rocwg/gorogio/primitive"
 	"github.com/rocwg/gorogio/style"
@@ -78,7 +77,7 @@ func (f *FormScreen) Update(
 // Screen 只负责组合。
 func (f *FormScreen) Element(
 	th *style.Theme,
-) element.Element {
+) layout.Widget {
 
 	return modifier.Padding(
 
