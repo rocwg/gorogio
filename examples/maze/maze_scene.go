@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"strconv"
+	"strings"
 	"time"
 
 	"gioui.org/f32"
@@ -367,14 +368,17 @@ func (s *MazeScene) stats() mazeStats {
 	})
 }
 
-func (s *MazeScene) statsText() string {
+func (s *MazeScene) statsLabels() []string {
 	stats := s.stats()
-	return fmt.Sprintf(
-		"访问 %d · 边界 %d · 路径 %d",
-		stats.Visited,
-		stats.Frontier,
-		stats.Path,
-	)
+	return []string{
+		fmt.Sprintf("访问 %d", stats.Visited),
+		fmt.Sprintf("边界 %d", stats.Frontier),
+		fmt.Sprintf("路径 %d", stats.Path),
+	}
+}
+
+func (s *MazeScene) statsText() string {
+	return strings.Join(s.statsLabels(), " · ")
 }
 
 func cellLabel(index int) string {
@@ -577,7 +581,7 @@ func (s *MazeScene) Element(th *style.Theme) layout.Widget {
 					}.Layout(
 						gtx,
 						container.Expand(primitive.H3(th, "迷宫寻路 · BFS")),
-						layout.Rigid(primitive.Caption(th, s.statsText())),
+						layout.Rigid(primitive.Chips(th, s.statsLabels()...)),
 					)
 				}),
 				layout.Rigid(container.VerticalSpace(8)),

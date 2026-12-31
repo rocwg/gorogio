@@ -398,8 +398,15 @@ func speedText(speed float64) string {
 	return strconv.FormatFloat(speed, 'f', -1, 64) + "x"
 }
 
+func (s *AlgoScene) statsLabels() []string {
+	return []string{
+		fmt.Sprintf("比较 %d", s.stats.Comparisons),
+		fmt.Sprintf("交换 %d", s.stats.Swaps),
+	}
+}
+
 func (s *AlgoScene) statsText() string {
-	return fmt.Sprintf("比较 %d · 交换 %d", s.stats.Comparisons, s.stats.Swaps)
+	return strings.Join(s.statsLabels(), " · ")
 }
 
 func (s *AlgoScene) inspectText() string {
@@ -489,7 +496,7 @@ func (s *AlgoScene) Element(
 					}.Layout(
 						gtx,
 						container.Expand(primitive.H3(th, s.algorithm().title)),
-						layout.Rigid(primitive.Caption(th, s.statsText())),
+						layout.Rigid(primitive.Chips(th, s.statsLabels()...)),
 					)
 				}),
 				layout.Rigid(container.VerticalSpace(8)),

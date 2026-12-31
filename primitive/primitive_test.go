@@ -84,6 +84,25 @@ func TestLegend(t *testing.T) {
 	}
 }
 
+func TestChip(t *testing.T) {
+	th := style.NewTheme()
+
+	dims := Chip(th, "比较 12")(testGtx(200, 40, 1))
+	if dims.Size.X <= 0 || dims.Size.Y <= 0 {
+		t.Fatalf("Chip size = %v, want positive", dims.Size)
+	}
+
+	row := Chips(th, "比较 12", "交换 3")(testGtx(300, 40, 1))
+	if row.Size.X <= dims.Size.X || row.Size.Y <= 0 {
+		t.Fatalf("Chips size = %v, want wider than single chip %v", row.Size, dims.Size)
+	}
+
+	scaled := Chip(th, "比较 12")(testGtx(400, 80, 2))
+	if scaled.Size.X <= dims.Size.X || scaled.Size.Y <= dims.Size.Y {
+		t.Fatalf("Chip size at 2x = %v, want larger than %v", scaled.Size, dims.Size)
+	}
+}
+
 func TestTextElements(t *testing.T) {
 	th := style.NewTheme()
 
