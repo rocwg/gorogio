@@ -507,14 +507,25 @@ func TestAlgoSceneSwitchAlgorithm(t *testing.T) {
 	}
 
 	s.toggleAlgorithm()
+	if s.algorithmIndex != 2 || s.algorithm().title != "选择排序" {
+		t.Fatalf("algorithm after second toggle = %d %q, want 2 选择排序", s.algorithmIndex, s.algorithm().title)
+	}
+	if !slices.Equal(s.player.Steps(), SelectionSteps(input)) {
+		t.Fatal("player steps should switch to selection sort steps")
+	}
+	if s.player.Speed() != 2 {
+		t.Fatalf("speed after second toggle = %v, want 2", s.player.Speed())
+	}
+
+	s.toggleAlgorithm()
 	if s.algorithmIndex != 0 || s.algorithm().title != "冒泡排序" {
-		t.Fatalf("algorithm after second toggle = %d %q, want 0 冒泡排序", s.algorithmIndex, s.algorithm().title)
+		t.Fatalf("algorithm after third toggle = %d %q, want 0 冒泡排序", s.algorithmIndex, s.algorithm().title)
 	}
 	if !slices.Equal(s.player.Steps(), BubbleSteps(input)) {
 		t.Fatal("player steps should switch back to bubble sort steps")
 	}
 	if s.player.Speed() != 2 {
-		t.Fatalf("speed after second toggle = %v, want 2", s.player.Speed())
+		t.Fatalf("speed after third toggle = %v, want 2", s.player.Speed())
 	}
 }
 
@@ -548,6 +559,92 @@ func TestAlgoSceneInsertionManualStepSorts(t *testing.T) {
 	if got := s.statusText(); got != "排序完成" {
 		t.Fatalf("statusText = %q, want 排序完成", got)
 	}
+}
+
+func TestAlgoSceneSelectionManualStepSorts(t *testing.T) {
+	input := []int{5, 1, 4, 2, 8}
+	s := newAlgoSceneWithValues(input)
+	s.setAlgorithm(2)
+
+	for !s.player.Done() {
+		s.manualStep()
+	}
+
+	want := append([]int(nil), input...)
+	slices.Sort(want)
+	if !slices.Equal(s.values, want) {
+		t.Fatalf("values = %v, want %v", s.values, want)
+	}
+	for i, ok := range s.sorted {
+		if !ok {
+			t.Fatalf("sorted[%d] = false, want true", i)
+		}
+	}
+	if s.last.Kind != Done {
+		t.Fatalf("last.Kind = %v, want Done", s.last.Kind)
+	}
+	if got := s.statusText(); got != "排序完成" {
+		t.Fatalf("statusText = %q, want 排序完成", got)
+	}
+
+	wantStats := countSteps(s.player.Steps(), s.player.Total())
+	if s.stats != wantStats {
+		t.Fatalf("stats = %+v, want %+v", s.stats, wantStats)
+	}
+	wantText := fmt.Sprintf("比较 %d · 交换 %d", wantStats.Comparisons, wantStats.Swaps)
+	if got := s.statsText(); got != wantText {
+		t.Fatalf("statsText = %q, want %q", got, wantText)
+	}
+}
+
+func TestAlgoSceneStatsFollowSeek(t *testing.T) {
+	input := []int{5, 1, 4, 2, 8, 3, 7}
+	s := newAlgoSceneWithValues(input)
+	t0 := time.Unix(100, 0)
+	s.now = t0
+
+	assertStats := func(label string) {
+		t.Helper()
+		want := countSteps(s.player.Steps(), s.player.Cursor())
+		if s.stats != want {
+			t.Fatalf("%s: stats = %+v, want %+v", label, s.stats, want)
+		}
+		wantText := fmt.Sprintf("比较 %d · 交换 %d", want.Comparisons, want.Swaps)
+		if got := s.statsText(); got != wantText {
+			t.Fatalf("%s: statsText = %q, want %q", label, got, wantText)
+		}
+	}
+
+	assertStats("initial")
+
+	for i := 0; i < 6; i++ {
+		s.manualStep()
+	}
+	assertStats("after manual steps")
+
+	target := 3
+	s.seek(target)
+	assertStats("after seek")
+
+	s.stepBack()
+	if s.player.Cursor() != target-1 {
+		t.Fatalf("cursor after stepBack = %d, want %d", s.player.Cursor(), target-1)
+	}
+	assertStats("after stepBack")
+
+	s.seek(s.player.Total())
+	assertStats("after seek total")
+	s.seek(0)
+	assertStats("after seek zero")
+
+	s.reset()
+	assertStats("after reset")
+
+	s.player.Toggle(t0)
+	s.Update(testGtxAt(t0))
+	assertStats("after auto play start")
+	s.Update(testGtxAt(t0.Add(3 * baseStepInterval)))
+	assertStats("after auto play frames")
 }
 
 func TestAlgoSceneSeekRebuildsState(t *testing.T) {
@@ -735,5 +832,157 @@ func TestAlgoSceneTimelineDragSeeks(t *testing.T) {
 	}
 	if math.Abs(s.timeline.Value()-float64(wantCursor)) > 1e-3 {
 		t.Fatalf("timeline value after drag = %v, want %d", s.timeline.Value(), wantCursor)
+	}
+}
+
+func TestAlgoSceneNewData(t *testing.T) {
+	input := make([]int, 20)
+	for i := range input {
+		input[i] = len(input) - i
+	}
+	s := newAlgoSceneWithValues(input)
+	t0 := time.Unix(100, 0)
+	s.now = t0
+	s.setAlgorithm(1)
+	s.player.SetSpeed(t0, 2)
+	for i := 0; i < 3; i++ {
+		s.manualStep()
+	}
+	if !s.player.Playing() && s.player.Cursor() > 0 {
+		s.player.Toggle(t0)
+	}
+	s.selected = 4
+	s.hovered = 7
+	s.swapAnim = &swapAnimation{start: t0, duration: baseSwapDuration, i: 0, j: 1}
+
+	s.newData()
+
+	if len(s.initial) != 20 || len(s.values) != 20 || len(s.sorted) != 20 {
+		t.Fatalf("lengths after newData: initial=%d values=%d sorted=%d, want 20", len(s.initial), len(s.values), len(s.sorted))
+	}
+	if !slices.Equal(s.values, s.initial) {
+		t.Fatalf("values after newData = %v, want initial %v", s.values, s.initial)
+	}
+	for i, v := range s.initial {
+		if v < 1 || v > 100 {
+			t.Fatalf("initial[%d] = %d, want in [1,100]", i, v)
+		}
+	}
+	if !slices.Equal(s.player.Steps(), InsertionSteps(s.initial)) {
+		t.Fatal("steps after newData should be insertion steps of new initial")
+	}
+	if s.algorithmIndex != 1 || s.player.Speed() != 2 {
+		t.Fatalf("algorithm/speed after newData = %d/%v, want 1/2", s.algorithmIndex, s.player.Speed())
+	}
+	if s.player.Cursor() != 0 || s.player.Playing() {
+		t.Fatalf("player after newData: cursor=%d playing=%v", s.player.Cursor(), s.player.Playing())
+	}
+	for i, ok := range s.sorted {
+		if ok {
+			t.Fatalf("sorted[%d] = true after newData, want false", i)
+		}
+	}
+	if s.hasLast || s.last != (Step{}) {
+		t.Fatalf("last step not cleared after newData: %+v (hasLast=%v)", s.last, s.hasLast)
+	}
+	if s.stats != (stepStats{}) {
+		t.Fatalf("stats after newData = %+v, want zero", s.stats)
+	}
+	if s.swapAnim != nil {
+		t.Fatal("newData should clear swap animation")
+	}
+	if s.selected != canvas.NoBar || s.hovered != canvas.NoBar {
+		t.Fatalf("selection/hover after newData = %d/%d, want NoBar", s.selected, s.hovered)
+	}
+	if math.Abs(s.timeline.Value()) > 1e-3 {
+		t.Fatalf("timeline value after newData = %v, want 0", s.timeline.Value())
+	}
+}
+
+func TestAlgoSceneToggleSize(t *testing.T) {
+	th := style.NewTheme()
+	input := make([]int, 20)
+	for i := range input {
+		input[i] = i + 1
+	}
+	s := newAlgoSceneWithValues(input)
+	t0 := time.Unix(100, 0)
+	s.now = t0
+	s.setAlgorithm(2)
+	s.player.SetSpeed(t0, 4)
+	s.manualStep()
+	s.selected = 2
+	s.hovered = 5
+
+	assertReset := func(t *testing.T, wantLen int, label string) {
+		t.Helper()
+		if len(s.initial) != wantLen || len(s.values) != wantLen || len(s.sorted) != wantLen {
+			t.Fatalf(
+				"%s: lengths initial=%d values=%d sorted=%d, want %d",
+				label,
+				len(s.initial),
+				len(s.values),
+				len(s.sorted),
+				wantLen,
+			)
+		}
+		if !slices.Equal(s.values, s.initial) {
+			t.Fatalf("%s: values = %v, want initial %v", label, s.values, s.initial)
+		}
+		for i, v := range s.initial {
+			if v < 1 || v > 100 {
+				t.Fatalf("%s: initial[%d] = %d, want in [1,100]", label, i, v)
+			}
+		}
+		if !slices.Equal(s.player.Steps(), SelectionSteps(s.initial)) {
+			t.Fatalf("%s: steps should be selection steps of new initial", label)
+		}
+		if s.algorithmIndex != 2 || s.player.Speed() != 4 {
+			t.Fatalf("%s: algorithm/speed = %d/%v, want 2/4", label, s.algorithmIndex, s.player.Speed())
+		}
+		if s.player.Cursor() != 0 || s.player.Playing() {
+			t.Fatalf("%s: cursor=%d playing=%v, want 0 false", label, s.player.Cursor(), s.player.Playing())
+		}
+		if s.stats != (stepStats{}) || s.hasLast || s.swapAnim != nil {
+			t.Fatalf("%s: stats=%+v hasLast=%v anim=%v, want zero/cleared", label, s.stats, s.hasLast, s.swapAnim)
+		}
+		if s.selected != canvas.NoBar || s.hovered != canvas.NoBar {
+			t.Fatalf("%s: selection/hover = %d/%d, want NoBar", label, s.selected, s.hovered)
+		}
+		if math.Abs(s.timeline.Value()) > 1e-3 {
+			t.Fatalf("%s: timeline value = %v, want 0", label, s.timeline.Value())
+		}
+	}
+
+	s.toggleSize()
+	assertReset(t, 50, "20->50")
+
+	s.timeline.SetValue(float64(s.player.Total() + 1000))
+	s.syncSlider()
+	s.Element(th)(testGtxAt(t0))
+	if !s.viewportValid {
+		t.Fatal("viewport should stay valid with 50 bars")
+	}
+
+	s.toggleSize()
+	assertReset(t, 10, "50->10")
+
+	s.toggleSize()
+	assertReset(t, 20, "10->20")
+}
+
+func TestAlgoSceneCycleSpeed(t *testing.T) {
+	s := newAlgoSceneWithValues([]int{2, 1})
+	t0 := time.Unix(100, 0)
+	s.now = t0
+
+	if s.player.Speed() != 1 {
+		t.Fatalf("initial speed = %v, want 1", s.player.Speed())
+	}
+	for i, want := range []float64{2, 4, 1, 2} {
+		s.cycleSpeed()
+		if s.player.Speed() != want {
+			t.Fatalf("after cycle %d: speed = %v, want %v", i+1, s.player.Speed(), want)
+		}
 	}
 }

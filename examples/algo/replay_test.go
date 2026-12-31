@@ -14,6 +14,7 @@ func TestReplaySortMatchesSequentialSteps(t *testing.T) {
 	}{
 		{name: "bubble", steps: BubbleSteps},
 		{name: "insertion", steps: InsertionSteps},
+		{name: "selection", steps: SelectionSteps},
 	}
 
 	for _, alg := range algorithms {
@@ -27,11 +28,15 @@ func TestReplaySortMatchesSequentialSteps(t *testing.T) {
 				wantSorted := make([]bool, len(initial))
 				var wantLast Step
 				wantHasLast := false
+				var wantStats stepStats
 				for _, step := range steps[:cursor] {
 					wantLast = step
 					wantHasLast = true
 					switch step.Kind {
+					case Compare:
+						wantStats.Comparisons++
 					case Swap:
+						wantStats.Swaps++
 						wantValues[step.I], wantValues[step.J] = wantValues[step.J], wantValues[step.I]
 					case MarkSorted:
 						wantSorted[step.I] = true
@@ -53,6 +58,9 @@ func TestReplaySortMatchesSequentialSteps(t *testing.T) {
 						wantLast,
 						wantHasLast,
 					)
+				}
+				if got := countSteps(steps, cursor); got != wantStats {
+					t.Fatalf("cursor %d: stats = %+v, want %+v", cursor, got, wantStats)
 				}
 			}
 		})
@@ -79,5 +87,12 @@ func TestReplaySortClampsCursor(t *testing.T) {
 	}
 	if !hasLast || last.Kind != Done {
 		t.Fatalf("large cursor last = %+v (hasLast=%v), want Done", last, hasLast)
+	}
+
+	if got := countSteps(steps, -3); got != (stepStats{}) {
+		t.Fatalf("negative cursor stats = %+v, want zero", got)
+	}
+	if got := countSteps(steps, len(steps)+10); got != (stepStats{Comparisons: 1, Swaps: 1}) {
+		t.Fatalf("large cursor stats = %+v, want 1 compare and 1 swap", got)
 	}
 }

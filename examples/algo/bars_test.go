@@ -110,3 +110,76 @@ func TestBarColorAtPriority(t *testing.T) {
 		t.Fatalf("selected bar should remain selected, got %v", got)
 	}
 }
+
+func TestLabelStrideAdaptsToBarWidth(t *testing.T) {
+	cases := []struct {
+		name  string
+		scale float32
+		vp    canvas.Viewport
+		count int
+		want  int
+	}{
+		{name: "wide bars", scale: 1, vp: canvas.Viewport{BarWidth: 24, Gap: 2}, count: 10, want: 1},
+		{name: "narrow bars", scale: 1, vp: canvas.Viewport{BarWidth: 10, Gap: 4}, count: 20, want: 2},
+		{name: "narrow bars high dpi", scale: 2, vp: canvas.Viewport{BarWidth: 10, Gap: 4}, count: 20, want: 4},
+		{name: "single bar", scale: 1, vp: canvas.Viewport{BarWidth: 10, Gap: 4}, count: 1, want: 1},
+		{name: "no bars", scale: 1, vp: canvas.Viewport{BarWidth: 10, Gap: 4}, count: 0, want: 0},
+		{name: "zero pitch", scale: 1, vp: canvas.Viewport{}, count: 10, want: 0},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			gtx := layout.Context{
+				Metric: unit.Metric{PxPerDp: tc.scale, PxPerSp: tc.scale},
+			}
+			if got := labelStride(gtx, tc.vp, tc.count); got != tc.want {
+				t.Fatalf("labelStride = %d, want %d", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestShouldDrawBarLabel(t *testing.T) {
+	plain := barView{
+		last:     Step{Kind: MarkSorted, I: 1},
+		hasLast:  true,
+		hovered:  canvas.NoBar,
+		selected: canvas.NoBar,
+	}
+
+	if !shouldDrawBarLabel(0, 2, plain) || shouldDrawBarLabel(1, 2, plain) || !shouldDrawBarLabel(2, 2, plain) {
+		t.Fatal("stride labels should be drawn on multiples of stride")
+	}
+	if shouldDrawBarLabel(3, 2, plain) {
+		t.Fatal("non-multiple, non-emphasized index should not be labeled")
+	}
+
+	compare := plain
+	compare.last = Step{Kind: Compare, I: 1, J: 7}
+	if !shouldDrawBarLabel(1, 2, compare) || !shouldDrawBarLabel(7, 2, compare) {
+		t.Fatal("compare indices should always be labeled")
+	}
+
+	emphasized := plain
+	emphasized.selected = 3
+	emphasized.hovered = 5
+	if shouldDrawBarLabel(1, 2, emphasized) {
+		t.Fatal("mark-sorted index should not bypass stride")
+	}
+	if !shouldDrawBarLabel(3, 2, emphasized) || !shouldDrawBarLabel(5, 2, emphasized) {
+		t.Fatal("selected and hovered indices should always be labeled")
+	}
+
+	swap := plain
+	swap.last = Step{Kind: Swap, I: 3, J: 9}
+	if !shouldDrawBarLabel(3, 2, swap) || !shouldDrawBarLabel(9, 2, swap) {
+		t.Fatal("swap indices should always be labeled")
+	}
+
+	if !shouldDrawBarLabel(3, 0, emphasized) {
+		t.Fatal("selected index should be labeled even with zero stride")
+	}
+	if shouldDrawBarLabel(2, 0, plain) {
+		t.Fatal("stride zero should not label regular indices")
+	}
+}

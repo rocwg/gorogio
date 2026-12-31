@@ -17,9 +17,11 @@ import (
 )
 
 const (
-	barGapDp     = unit.Dp(2)
-	labelSpaceDp = unit.Dp(22)
-	barLabelSize = unit.Sp(10)
+	barGapDp            = unit.Dp(2)
+	labelSpaceDp        = unit.Dp(22)
+	barLabelSize        = unit.Sp(10)
+	barLabelFullWidthDp = unit.Dp(24)
+	barLabelPitchDp     = unit.Dp(22)
 )
 
 var (
@@ -99,13 +101,16 @@ func drawBars(
 			swap.i != swap.j
 	}
 
+	stride := labelStride(gtx, vp, len(view.values))
 	for i, v := range view.values {
 		if animating && (i == swap.i || i == swap.j) {
 			continue
 		}
 		rect := vp.BarRectAt(float32(i), v)
 		draw.FillRect(gtx.Ops, rect, barColorAt(i, view))
-		drawBarLabel(gtx, th, v, rect)
+		if shouldDrawBarLabel(i, stride, view) {
+			drawBarLabel(gtx, th, v, rect)
+		}
 	}
 
 	if animating {
@@ -123,6 +128,40 @@ func drawBars(
 	}
 
 	return layout.Dimensions{Size: size}
+}
+
+func labelStride(gtx layout.Context, vp canvas.Viewport, barCount int) int {
+	if barCount <= 0 {
+		return 0
+	}
+	if vp.BarWidth >= gtx.Dp(barLabelFullWidthDp) {
+		return 1
+	}
+
+	pitch := vp.BarWidth + vp.Gap
+	if pitch <= 0 {
+		return 0
+	}
+
+	minPitch := gtx.Dp(barLabelPitchDp)
+	stride := 1
+	for stride < barCount && stride*pitch < minPitch {
+		stride++
+	}
+	return stride
+}
+
+func shouldDrawBarLabel(index, stride int, view barView) bool {
+	if stride > 0 && index%stride == 0 {
+		return true
+	}
+	if index == view.selected || index == view.hovered {
+		return true
+	}
+	if view.hasLast && (view.last.Kind == Compare || view.last.Kind == Swap) {
+		return index == view.last.I || index == view.last.J
+	}
+	return false
 }
 
 func barColorAt(

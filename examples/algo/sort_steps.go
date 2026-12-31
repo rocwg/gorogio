@@ -92,3 +92,36 @@ func InsertionSteps(values []int) []Step {
 	steps = append(steps, Step{Kind: Done})
 	return steps
 }
+
+// SelectionSteps 生成选择排序的步骤序列。
+//
+// 每轮从未排序区选出最小值，再与未排序区首位交换；不修改 values。
+func SelectionSteps(values []int) []Step {
+	n := len(values)
+	a := append([]int(nil), values...)
+	steps := make([]Step, 0, n*n+1)
+
+	for i := 0; i < n-1; i++ {
+		minIdx := i
+
+		for j := i + 1; j < n; j++ {
+			steps = append(steps, Step{Kind: Compare, I: minIdx, J: j})
+			if a[j] < a[minIdx] {
+				minIdx = j
+			}
+		}
+
+		if minIdx != i {
+			a[i], a[minIdx] = a[minIdx], a[i]
+			steps = append(steps, Step{Kind: Swap, I: i, J: minIdx})
+		}
+
+		steps = append(steps, Step{Kind: MarkSorted, I: i})
+	}
+
+	if n > 0 {
+		steps = append(steps, Step{Kind: MarkSorted, I: n - 1})
+	}
+	steps = append(steps, Step{Kind: Done})
+	return steps
+}

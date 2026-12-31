@@ -3,7 +3,6 @@ package main
 import (
 	"fmt"
 	"math"
-	"math/rand/v2"
 	"strconv"
 	"strings"
 	"time"
@@ -25,16 +24,7 @@ import (
 	"github.com/rocwg/gorogio/style"
 )
 
-const barCount = 20
-
-var speedChoices = []struct {
-	label string
-	speed float64
-}{
-	{label: "1x", speed: 1},
-	{label: "2x", speed: 2},
-	{label: "4x", speed: 4},
-}
+var speedChoices = []float64{1, 2, 4}
 
 type algorithmChoice struct {
 	title string
@@ -44,6 +34,7 @@ type algorithmChoice struct {
 var algorithmChoices = []algorithmChoice{
 	{title: "冒泡排序", steps: BubbleSteps},
 	{title: "插入排序", steps: InsertionSteps},
+	{title: "选择排序", steps: SelectionSteps},
 }
 
 // 编译期检查
@@ -56,6 +47,7 @@ type AlgoScene struct {
 	initial []int
 	values  []int
 	sorted  []bool
+	stats   stepStats
 
 	last     Step
 	hasLast  bool
@@ -76,18 +68,16 @@ type AlgoScene struct {
 	prevButton      *component.Button
 	stepButton      *component.Button
 	resetButton     *component.Button
+	newDataButton   *component.Button
+	sizeButton      *component.Button
 	algorithmButton *component.Button
-	speedButtons    []*component.Button
+	speedButton     *component.Button
 	timeline        *component.Slider
 }
 
 // NewAlgoScene 创建带随机数据的场景。
 func NewAlgoScene() *AlgoScene {
-	values := make([]int, barCount)
-	for i := range values {
-		values[i] = rand.IntN(100) + 1
-	}
-	return newAlgoSceneWithValues(values)
+	return newAlgoSceneWithValues(randomValues(barCount))
 }
 
 func newAlgoSceneWithValues(values []int) *AlgoScene {
@@ -107,21 +97,14 @@ func newAlgoSceneWithValues(values []int) *AlgoScene {
 	scene.stepButton = component.NewButton("单步").OnClick(scene.manualStep)
 	scene.prevButton = component.NewButton("上一步").OnClick(scene.stepBack)
 	scene.resetButton = component.NewButton("重置").OnClick(scene.reset)
-	scene.algorithmButton = component.NewButton("切换算法").OnClick(scene.toggleAlgorithm)
+	scene.newDataButton = component.NewButton("新数据").OnClick(scene.newData)
+	scene.sizeButton = component.NewButton("规模").OnClick(scene.toggleSize)
+	scene.algorithmButton = component.NewButton("算法").OnClick(scene.toggleAlgorithm)
+	scene.speedButton = component.NewButton("速度").OnClick(scene.cycleSpeed)
 	scene.timeline = component.NewSlider(0, float64(scene.player.Total()))
 	scene.timeline.OnChange(func(value float64) {
 		scene.seek(int(math.Round(value)))
 	})
-
-	for _, choice := range speedChoices {
-		speed := choice.speed
-		scene.speedButtons = append(
-			scene.speedButtons,
-			component.NewButton(choice.label).OnClick(func() {
-				scene.player.SetSpeed(scene.now, speed)
-			}),
-		)
-	}
 
 	return scene
 }
@@ -138,10 +121,10 @@ func (s *AlgoScene) Update(
 	s.prevButton.Update(gtx)
 	s.stepButton.Update(gtx)
 	s.resetButton.Update(gtx)
+	s.newDataButton.Update(gtx)
+	s.sizeButton.Update(gtx)
 	s.algorithmButton.Update(gtx)
-	for _, button := range s.speedButtons {
-		button.Update(gtx)
-	}
+	s.speedButton.Update(gtx)
 	s.timeline.Update(gtx)
 
 	s.handleCanvasInput(gtx)
@@ -192,6 +175,7 @@ func (s *AlgoScene) replayTo(cursor int) {
 		s.player.Steps(),
 		cursor,
 	)
+	s.stats = countSteps(s.player.Steps(), cursor)
 	s.swapAnim = nil
 }
 
@@ -209,6 +193,35 @@ func (s *AlgoScene) reset() {
 
 func (s *AlgoScene) toggleAlgorithm() {
 	s.setAlgorithm((s.algorithmIndex + 1) % len(algorithmChoices))
+}
+
+func (s *AlgoScene) cycleSpeed() {
+	next := speedChoices[0]
+	for _, speed := range speedChoices {
+		if speed > s.player.Speed() {
+			next = speed
+			break
+		}
+	}
+	s.player.SetSpeed(s.now, next)
+}
+
+func (s *AlgoScene) newData() {
+	s.replaceDataset(randomValues(len(s.initial)))
+}
+
+func (s *AlgoScene) toggleSize() {
+	s.replaceDataset(randomValues(nextSize(len(s.initial))))
+}
+
+func (s *AlgoScene) replaceDataset(values []int) {
+	initial := append([]int(nil), values...)
+	speed := s.player.Speed()
+	s.initial = initial
+	s.player = NewPlayer(s.algorithm().steps(initial))
+	s.player.SetSpeed(s.now, speed)
+	s.reset()
+	s.hovered = canvas.NoBar
 }
 
 func (s *AlgoScene) setAlgorithm(index int) {
@@ -294,7 +307,10 @@ func (s *AlgoScene) applyStep(step Step, now time.Time) {
 	s.swapAnim = nil
 
 	switch step.Kind {
+	case Compare:
+		s.stats.Comparisons++
 	case Swap:
+		s.stats.Swaps++
 		s.values[step.I], s.values[step.J] = s.values[step.J], s.values[step.I]
 		s.swapAnim = &swapAnimation{
 			start:    now,
@@ -353,6 +369,10 @@ func speedText(speed float64) string {
 	return strconv.FormatFloat(speed, 'f', -1, 64) + "x"
 }
 
+func (s *AlgoScene) statsText() string {
+	return fmt.Sprintf("比较 %d · 交换 %d", s.stats.Comparisons, s.stats.Swaps)
+}
+
 func (s *AlgoScene) inspectText() string {
 	parts := make([]string, 0, 2)
 	if s.validBar(s.selected) {
@@ -395,29 +415,38 @@ func (s *AlgoScene) Element(
 	return modifier.Padding(
 		24,
 		func(gtx layout.Context) layout.Dimensions {
-			controls := make([]layout.Widget, 0, 4+len(s.speedButtons))
+			controls := make([]layout.Widget, 0, 8)
 			controls = append(
 				controls,
 				s.playButton.Element(th),
 				s.prevButton.Element(th),
 				s.stepButton.Element(th),
 				s.resetButton.Element(th),
+				s.newDataButton.Element(th),
+				s.sizeButton.Element(th),
 				s.algorithmButton.Element(th),
+				s.speedButton.Element(th),
 			)
-			for _, button := range s.speedButtons {
-				controls = append(controls, button.Element(th))
-			}
 
 			return layout.Flex{
 				Axis: layout.Vertical,
 			}.Layout(
 				gtx,
-				layout.Rigid(primitive.H3(th, s.algorithm().title)),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return layout.Flex{
+						Axis:      layout.Horizontal,
+						Alignment: layout.Middle,
+					}.Layout(
+						gtx,
+						container.Expand(primitive.H3(th, s.algorithm().title)),
+						layout.Rigid(primitive.Body(th, s.statsText())),
+					)
+				}),
 				layout.Rigid(container.VerticalSpace(8)),
 				layout.Rigid(
 					container.Row(
 						container.Options{
-							Spacing:   th.Spacing.Medium,
+							Spacing:   th.Spacing.Small,
 							Alignment: layout.Middle,
 						},
 						controls...,
@@ -436,7 +465,8 @@ func (s *AlgoScene) Element(
 							return primitive.Body(
 								th,
 								fmt.Sprintf(
-									"步骤 %d/%d",
+									"%d 根 · 步骤 %d/%d",
+									len(s.values),
 									s.player.Cursor(),
 									s.player.Total(),
 								),
