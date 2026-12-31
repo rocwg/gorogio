@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"image"
 	"math"
 	"strconv"
 	"strings"
@@ -16,6 +17,7 @@ import (
 
 	"github.com/rocwg/gorogio/anim"
 	"github.com/rocwg/gorogio/application"
+	"github.com/rocwg/gorogio/canvas"
 	"github.com/rocwg/gorogio/component"
 	"github.com/rocwg/gorogio/container"
 	"github.com/rocwg/gorogio/modifier"
@@ -66,6 +68,11 @@ type MazeScene struct {
 	canvasTag     struct{}
 	viewport      gridViewport
 	viewportValid bool
+	canvasBounds  image.Rectangle
+	contentBounds image.Rectangle
+
+	camera canvas.Camera
+	drag   canvas.DragGesture
 
 	player *Player
 	now    time.Time
@@ -80,6 +87,7 @@ type MazeScene struct {
 	startButton *component.Button
 	endButton   *component.Button
 	themeButton *component.Button
+	zoomButton  *component.Button
 	timeline    *component.Slider
 }
 
@@ -103,6 +111,7 @@ func newMazeSceneWith(walls []bool, start, end int) *MazeScene {
 		start:   start,
 		end:     end,
 		hovered: noCell,
+		camera:  canvas.NewCamera(),
 		player:  NewPlayer(BFSSteps(wallsCopy, start, end)),
 	}
 
@@ -126,6 +135,7 @@ func newMazeSceneWith(walls []bool, start, end int) *MazeScene {
 		scene.setEditMode(editEnd)
 	})
 	scene.themeButton = newToolbarButton("深色").OnClick(scene.toggleTheme)
+	scene.zoomButton = newToolbarButton("缩放 100%").OnClick(scene.resetCamera)
 	scene.timeline = component.NewSlider(0, float64(scene.player.Total()))
 	scene.timeline.OnChange(func(value float64) {
 		scene.seek(int(math.Round(value)))
@@ -150,6 +160,7 @@ func (s *MazeScene) Update(gtx layout.Context) {
 	s.startButton.Update(gtx)
 	s.endButton.Update(gtx)
 	s.themeButton.Update(gtx)
+	s.zoomButton.Update(gtx)
 	s.timeline.Update(gtx)
 
 	s.handleCanvasInput(gtx)
@@ -230,11 +241,26 @@ func (s *MazeScene) syncButtons() {
 	} else {
 		s.themeButton.SetText("深色")
 	}
+	s.zoomButton.
+		SetText(fmt.Sprintf("缩放 %d%%", int(math.Round(float64(s.camera.ZoomValue())*100)))).
+		SetActive(!s.camera.IsDefault())
 }
 
 func (s *MazeScene) toggleTheme() {
 	if s.theme != nil {
 		s.theme.TogglePalette()
+	}
+}
+
+func (s *MazeScene) resetCamera() {
+	s.camera.Reset()
+	s.clampCamera()
+}
+
+func (s *MazeScene) clampCamera() {
+	if s.viewportValid &&
+		s.canvasBounds.Dx() > 0 && s.canvasBounds.Dy() > 0 {
+		s.camera.Clamp(s.canvasBounds, s.contentBounds)
 	}
 }
 
@@ -310,10 +336,15 @@ func (s *MazeScene) handleCanvasInput(gtx layout.Context) {
 	filter := pointer.Filter{
 		Target: &s.canvasTag,
 		Kinds: pointer.Move |
+			pointer.Drag |
 			pointer.Enter |
 			pointer.Leave |
 			pointer.Cancel |
-			pointer.Press,
+			pointer.Press |
+			pointer.Release |
+			pointer.Scroll,
+		ScrollX: pointer.ScrollRange{Min: -1 << 20, Max: 1 << 20},
+		ScrollY: pointer.ScrollRange{Min: -1 << 20, Max: 1 << 20},
 	}
 	for {
 		ev, ok := gtx.Source.Event(filter)
@@ -330,15 +361,35 @@ func (s *MazeScene) handleCanvasInput(gtx layout.Context) {
 
 func (s *MazeScene) handlePointerEvent(pe pointer.Event) {
 	switch pe.Kind {
-	case pointer.Enter, pointer.Move:
+	case pointer.Enter:
 		s.hovered = s.hitTestCell(pe.Position)
-	case pointer.Leave, pointer.Cancel:
+	case pointer.Move, pointer.Drag:
+		s.hovered = s.hitTestCell(pe.Position)
+		if delta, dragging := s.drag.Move(pe.Position); dragging {
+			s.camera.Pan(delta)
+			s.clampCamera()
+		}
+	case pointer.Leave:
 		s.hovered = noCell
+	case pointer.Cancel:
+		s.hovered = noCell
+		s.drag.Cancel()
 	case pointer.Press:
 		if pe.Source == pointer.Mouse && pe.Buttons != pointer.ButtonPrimary {
 			return
 		}
-		s.editCell(s.hitTestCell(pe.Position))
+		s.drag.Press(pe.Position)
+	case pointer.Release:
+		if s.drag.Release() {
+			s.editCell(s.hitTestCell(pe.Position))
+		}
+		s.hovered = s.hitTestCell(pe.Position)
+	case pointer.Scroll:
+		if factor := canvas.WheelZoomFactor(pe.Scroll.Y); factor != 1 {
+			s.camera.ZoomAt(pe.Position, factor)
+			s.clampCamera()
+		}
+		s.hovered = s.hitTestCell(pe.Position)
 	}
 }
 
@@ -346,7 +397,8 @@ func (s *MazeScene) hitTestCell(pos f32.Point) int {
 	if !s.viewportValid {
 		return noCell
 	}
-	return s.viewport.HitTest(pos.Round())
+	world := s.camera.ScreenToWorld(pos)
+	return s.viewport.HitTest(world.Round())
 }
 
 func (s *MazeScene) applyStep(step Step, now time.Time) {
@@ -451,7 +503,7 @@ func speedText(speed float64) string {
 func (s *MazeScene) inspectText() string {
 	text := "编辑：" + s.mode.hint()
 	if !s.validCell(s.hovered) {
-		return text
+		return text + " · 滚轮缩放 · 拖动平移"
 	}
 	return fmt.Sprintf(
 		"%s · 悬停 %s %s · %s",
@@ -627,6 +679,8 @@ func (s *MazeScene) Element(th *style.Theme) layout.Widget {
 						layout.Rigid(container.HorizontalSpace(th.Spacing.Small)),
 						layout.Rigid(primitive.VerticalDivider(th)),
 						layout.Rigid(container.HorizontalSpace(th.Spacing.Small)),
+						layout.Rigid(s.zoomButton.Element(th)),
+						layout.Rigid(container.HorizontalSpace(th.Spacing.Small)),
 						layout.Rigid(s.themeButton.Element(th)),
 					)
 				}),
@@ -641,12 +695,15 @@ func (s *MazeScene) Element(th *style.Theme) layout.Widget {
 					1,
 					func(gtx layout.Context) layout.Dimensions {
 						size := gtx.Constraints.Max
+						s.viewport, s.viewportValid = fitGridViewport(gtx, mazeCols, mazeRows)
 						if size.X > 0 && size.Y > 0 {
+							s.canvasBounds = image.Rectangle{Max: size}
+							s.contentBounds = s.canvasBounds
+							s.clampCamera()
 							defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
 							event.Op(gtx.Ops, &s.canvasTag)
 						}
-						s.viewport, s.viewportValid = fitGridViewport(gtx, mazeCols, mazeRows)
-						return drawMaze(gtx, pal, s.view())
+						return drawMaze(gtx, pal, s.view(), s.camera)
 					},
 				),
 			)

@@ -37,6 +37,7 @@ func TestDrawBarsAdaptsToSizeAndDPI(t *testing.T) {
 				hovered:  canvas.NoBar,
 				selected: canvas.NoBar,
 			},
+			canvas.NewCamera(),
 		)
 		if dims.Size != size {
 			t.Fatalf("scale %v: size = %v, want %v", scale, dims.Size, size)
@@ -125,6 +126,7 @@ func TestDrawBarsMarkersAtNarrowSize(t *testing.T) {
 					hovered:  canvas.NoBar,
 					selected: canvas.NoBar,
 				},
+				canvas.NewCamera(),
 			)
 			if dims.Size != size {
 				t.Fatalf("kind %v scale %v: size = %v, want %v", kind, scale, dims.Size, size)
@@ -160,6 +162,7 @@ func TestDrawBarsSwapAnimationRenders(t *testing.T) {
 				hovered:  canvas.NoBar,
 				selected: canvas.NoBar,
 			},
+			canvas.NewCamera(),
 		)
 		if dims.Size.X <= 0 || dims.Size.Y <= 0 {
 			t.Fatalf("offset %v: size = %v, want positive", offset, dims.Size)

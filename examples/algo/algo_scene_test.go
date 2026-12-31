@@ -256,7 +256,7 @@ func TestAlgoSceneHoverAndLeave(t *testing.T) {
 	if s.hovered != canvas.NoBar {
 		t.Fatalf("hovered over empty area = %d, want NoBar", s.hovered)
 	}
-	wantHint := "将指针移到柱子上查看数值，点击柱子暂停并选中"
+	wantHint := "将指针移到柱子上查看数值，点击柱子暂停并选中 · 滚轮缩放 · 拖动平移"
 	if got := s.inspectText(); got != wantHint {
 		t.Fatalf("inspectText = %q, want %q", got, wantHint)
 	}
@@ -312,6 +312,11 @@ func TestAlgoSceneClickBarPausesAndSelects(t *testing.T) {
 		Buttons:  pointer.ButtonPrimary,
 		Position: center,
 	})
+	s.handlePointerEvent(pointer.Event{
+		Kind:     pointer.Release,
+		Source:   pointer.Mouse,
+		Position: center,
+	})
 	if s.player.Playing() {
 		t.Fatal("primary click on bar should pause playback")
 	}
@@ -345,6 +350,11 @@ func TestAlgoSceneClickBarPausesAndSelects(t *testing.T) {
 		Kind:     pointer.Press,
 		Source:   pointer.Mouse,
 		Buttons:  pointer.ButtonPrimary,
+		Position: f32.Pt(0, 0),
+	})
+	s.handlePointerEvent(pointer.Event{
+		Kind:     pointer.Release,
+		Source:   pointer.Mouse,
 		Position: f32.Pt(0, 0),
 	})
 	if s.selected != canvas.NoBar {
@@ -390,8 +400,52 @@ func TestAlgoSceneCanvasInputViaRouter(t *testing.T) {
 		Position: center,
 	})
 	s.handleCanvasInput(gtx)
+	r.Queue(pointer.Event{
+		Kind:     pointer.Release,
+		Source:   pointer.Mouse,
+		Position: center,
+	})
+	s.handleCanvasInput(gtx)
 	if s.selected != target {
-		t.Fatalf("selected after routed Press = %d, want %d", s.selected, target)
+		t.Fatalf("selected after routed click = %d, want %d", s.selected, target)
+	}
+
+	r.Queue(pointer.Event{
+		Kind:     pointer.Scroll,
+		Source:   pointer.Mouse,
+		Position: center,
+		Scroll:   f32.Pt(0, -120),
+	})
+	s.handleCanvasInput(gtx)
+	if s.camera.ZoomValue() <= 1 {
+		t.Fatalf("camera zoom after routed Scroll = %v, want > 1", s.camera.ZoomValue())
+	}
+	before := s.camera.Offset
+	s.selected = canvas.NoBar
+	r.Queue(pointer.Event{
+		Kind:     pointer.Press,
+		Source:   pointer.Mouse,
+		Buttons:  pointer.ButtonPrimary,
+		Position: center,
+	})
+	s.handleCanvasInput(gtx)
+	r.Queue(pointer.Event{
+		Kind:     pointer.Move,
+		Source:   pointer.Mouse,
+		Position: center.Add(f32.Pt(24, 12)),
+	})
+	s.handleCanvasInput(gtx)
+	if after := s.camera.Offset; after.X <= before.X || after.Y <= before.Y {
+		t.Fatalf("offset after routed Drag = %v, want > %v", after, before)
+	}
+	r.Queue(pointer.Event{
+		Kind:     pointer.Release,
+		Source:   pointer.Mouse,
+		Position: center,
+	})
+	s.handleCanvasInput(gtx)
+	if s.selected != canvas.NoBar {
+		t.Fatalf("selected after routed Drag = %d, want NoBar", s.selected)
 	}
 
 	r.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: f32.Pt(900, 900)})
@@ -1095,5 +1149,66 @@ func TestAlgoSceneThemeToggle(t *testing.T) {
 	}
 	if s.themeButton.Text() != "深色" {
 		t.Fatalf("light theme button = %q, want 深色", s.themeButton.Text())
+	}
+}
+
+func TestAlgoSceneCameraZoomPanAndReset(t *testing.T) {
+	th := style.NewTheme()
+	s := newAlgoSceneWithValues([]int{5, 1, 4, 2, 8})
+	gtx := layout.Context{
+		Constraints: layout.Exact(image.Pt(800, 400)),
+		Metric:      unit.Metric{PxPerDp: 1, PxPerSp: 1},
+		Ops:         new(op.Ops),
+	}
+	s.Element(th)(gtx)
+	s.syncButtons()
+	if s.zoomButton.Text() != "缩放 100%" || s.zoomButton.Active() {
+		t.Fatalf("initial zoom button: active=%v text=%q", s.zoomButton.Active(), s.zoomButton.Text())
+	}
+
+	anchor := f32.Pt(400, 200)
+	s.handlePointerEvent(pointer.Event{
+		Kind:     pointer.Scroll,
+		Position: anchor,
+		Scroll:   f32.Pt(0, -120),
+	})
+	if s.camera.ZoomValue() <= 1 {
+		t.Fatalf("camera zoom after wheel = %v, want > 1", s.camera.ZoomValue())
+	}
+	s.syncButtons()
+	wantText := fmt.Sprintf("缩放 %d%%", int(math.Round(float64(s.camera.ZoomValue())*100)))
+	if s.zoomButton.Text() != wantText || !s.zoomButton.Active() {
+		t.Fatalf("zoomed zoom button: active=%v text=%q, want active and %q", s.zoomButton.Active(), s.zoomButton.Text(), wantText)
+	}
+
+	target := 3
+	rect := s.viewport.BarRectAt(float32(target), s.values[target])
+	world := f32.Pt(float32(rect.Min.X+rect.Dx()/2), float32(rect.Min.Y+rect.Dy()/2))
+	if got := s.hitTestBar(s.camera.WorldToScreen(world)); got != target {
+		t.Fatalf("zoomed hit test = %d, want %d", got, target)
+	}
+	if dims := s.Element(th)(gtx); dims.Size != gtx.Constraints.Max {
+		t.Fatalf("zoomed render size = %v, want %v", dims.Size, gtx.Constraints.Max)
+	}
+
+	before := s.camera.Offset
+	s.handlePointerEvent(pointer.Event{Kind: pointer.Press, Source: pointer.Mouse, Buttons: pointer.ButtonPrimary, Position: anchor})
+	s.handlePointerEvent(pointer.Event{Kind: pointer.Drag, Source: pointer.Mouse, Position: anchor.Add(f32.Pt(24, 12))})
+	after := s.camera.Offset
+	if after.X <= before.X || after.Y <= before.Y {
+		t.Fatalf("offset after drag = %v, want > %v", after, before)
+	}
+	s.handlePointerEvent(pointer.Event{Kind: pointer.Release, Source: pointer.Mouse, Position: anchor.Add(f32.Pt(24, 12))})
+	if s.selected != canvas.NoBar {
+		t.Fatalf("drag release selected = %d, want NoBar", s.selected)
+	}
+
+	s.resetCamera()
+	s.syncButtons()
+	if !s.camera.IsDefault() {
+		t.Fatalf("camera after reset = %+v, want default", s.camera)
+	}
+	if s.zoomButton.Text() != "缩放 100%" || s.zoomButton.Active() {
+		t.Fatalf("reset zoom button: active=%v text=%q", s.zoomButton.Active(), s.zoomButton.Text())
 	}
 }

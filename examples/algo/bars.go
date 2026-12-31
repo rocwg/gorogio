@@ -132,6 +132,7 @@ func drawBars(
 	gtx layout.Context,
 	th *style.Theme,
 	view barView,
+	cam canvas.Camera,
 ) layout.Dimensions {
 
 	size := gtx.Constraints.Max
@@ -139,6 +140,7 @@ func drawBars(
 	if !ok {
 		return layout.Dimensions{Size: size}
 	}
+	defer op.Affine(cam.Affine()).Push(gtx.Ops).Pop()
 	pal := barPaletteFor(th)
 
 	swap := view.anim

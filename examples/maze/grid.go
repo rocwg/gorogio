@@ -10,6 +10,7 @@ import (
 	"gioui.org/unit"
 
 	"github.com/rocwg/gorogio/anim"
+	"github.com/rocwg/gorogio/canvas"
 	"github.com/rocwg/gorogio/draw"
 	"github.com/rocwg/gorogio/style"
 )
@@ -227,12 +228,18 @@ func cellColorAt(index int, view mazeView, pal mazePalette) color.NRGBA {
 	}
 }
 
-func drawMaze(gtx layout.Context, pal mazePalette, view mazeView) layout.Dimensions {
+func drawMaze(
+	gtx layout.Context,
+	pal mazePalette,
+	view mazeView,
+	cam canvas.Camera,
+) layout.Dimensions {
 	size := gtx.Constraints.Max
 	vp, ok := fitGridViewport(gtx, mazeCols, mazeRows)
 	if !ok {
 		return layout.Dimensions{Size: size}
 	}
+	defer op.Affine(cam.Affine()).Push(gtx.Ops).Pop()
 
 	for row := 0; row < mazeRows; row++ {
 		for col := 0; col < mazeCols; col++ {

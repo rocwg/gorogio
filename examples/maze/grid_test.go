@@ -10,6 +10,7 @@ import (
 	"gioui.org/op"
 	"gioui.org/unit"
 
+	"github.com/rocwg/gorogio/canvas"
 	"github.com/rocwg/gorogio/style"
 )
 
@@ -254,7 +255,7 @@ func TestDrawMazeRenders(t *testing.T) {
 					index:    5,
 				},
 			}
-			dims := drawMaze(gtx, pal.pal, view)
+			dims := drawMaze(gtx, pal.pal, view, canvas.NewCamera())
 			if dims.Size != gtx.Constraints.Max {
 				t.Fatalf("%s scale %v: dims = %v, want %v", pal.name, scale, dims.Size, gtx.Constraints.Max)
 			}

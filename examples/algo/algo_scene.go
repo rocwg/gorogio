@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"image"
 	"math"
 	"strconv"
 	"strings"
@@ -59,6 +60,11 @@ type AlgoScene struct {
 	canvasTag     struct{}
 	viewport      canvas.Viewport
 	viewportValid bool
+	canvasBounds  image.Rectangle
+	contentBounds image.Rectangle
+
+	camera canvas.Camera
+	drag   canvas.DragGesture
 
 	algorithmIndex int
 	player         *Player
@@ -74,6 +80,7 @@ type AlgoScene struct {
 	algorithmButton *component.Button
 	speedButton     *component.Button
 	themeButton     *component.Button
+	zoomButton      *component.Button
 	timeline        *component.Slider
 }
 
@@ -90,6 +97,7 @@ func newAlgoSceneWithValues(values []int) *AlgoScene {
 		sorted:   make([]bool, len(initial)),
 		hovered:  canvas.NoBar,
 		selected: canvas.NoBar,
+		camera:   canvas.NewCamera(),
 		player:   NewPlayer(algorithmChoices[0].steps(initial)),
 	}
 
@@ -107,6 +115,7 @@ func newAlgoSceneWithValues(values []int) *AlgoScene {
 	scene.algorithmButton = newToolbarButton("算法").OnClick(scene.toggleAlgorithm)
 	scene.speedButton = newToolbarButton("速度").OnClick(scene.cycleSpeed)
 	scene.themeButton = newToolbarButton("深色").OnClick(scene.toggleTheme)
+	scene.zoomButton = newToolbarButton("缩放 100%").OnClick(scene.resetCamera)
 	scene.timeline = component.NewSlider(0, float64(scene.player.Total()))
 	scene.timeline.OnChange(func(value float64) {
 		scene.seek(int(math.Round(value)))
@@ -133,6 +142,7 @@ func (s *AlgoScene) Update(
 	s.algorithmButton.Update(gtx)
 	s.speedButton.Update(gtx)
 	s.themeButton.Update(gtx)
+	s.zoomButton.Update(gtx)
 	s.timeline.Update(gtx)
 
 	s.handleCanvasInput(gtx)
@@ -214,11 +224,26 @@ func (s *AlgoScene) syncButtons() {
 	} else {
 		s.themeButton.SetText("深色")
 	}
+	s.zoomButton.
+		SetText(fmt.Sprintf("缩放 %d%%", int(math.Round(float64(s.camera.ZoomValue())*100)))).
+		SetActive(!s.camera.IsDefault())
 }
 
 func (s *AlgoScene) toggleTheme() {
 	if s.theme != nil {
 		s.theme.TogglePalette()
+	}
+}
+
+func (s *AlgoScene) resetCamera() {
+	s.camera.Reset()
+	s.clampCamera()
+}
+
+func (s *AlgoScene) clampCamera() {
+	if s.viewportValid &&
+		s.canvasBounds.Dx() > 0 && s.canvasBounds.Dy() > 0 {
+		s.camera.Clamp(s.canvasBounds, s.contentBounds)
 	}
 }
 
@@ -287,10 +312,15 @@ func (s *AlgoScene) handleCanvasInput(gtx layout.Context) {
 	filter := pointer.Filter{
 		Target: &s.canvasTag,
 		Kinds: pointer.Move |
+			pointer.Drag |
 			pointer.Enter |
 			pointer.Leave |
 			pointer.Cancel |
-			pointer.Press,
+			pointer.Press |
+			pointer.Release |
+			pointer.Scroll,
+		ScrollX: pointer.ScrollRange{Min: -1 << 20, Max: 1 << 20},
+		ScrollY: pointer.ScrollRange{Min: -1 << 20, Max: 1 << 20},
 	}
 	for {
 		ev, ok := gtx.Source.Event(filter)
@@ -307,15 +337,35 @@ func (s *AlgoScene) handleCanvasInput(gtx layout.Context) {
 
 func (s *AlgoScene) handlePointerEvent(pe pointer.Event) {
 	switch pe.Kind {
-	case pointer.Enter, pointer.Move:
+	case pointer.Enter:
 		s.updateHover(pe.Position)
-	case pointer.Leave, pointer.Cancel:
+	case pointer.Move, pointer.Drag:
+		s.updateHover(pe.Position)
+		if delta, dragging := s.drag.Move(pe.Position); dragging {
+			s.camera.Pan(delta)
+			s.clampCamera()
+		}
+	case pointer.Leave:
 		s.hovered = canvas.NoBar
+	case pointer.Cancel:
+		s.hovered = canvas.NoBar
+		s.drag.Cancel()
 	case pointer.Press:
 		if pe.Source == pointer.Mouse && pe.Buttons != pointer.ButtonPrimary {
 			return
 		}
-		s.selectAt(pe.Position)
+		s.drag.Press(pe.Position)
+	case pointer.Release:
+		if s.drag.Release() {
+			s.selectAt(pe.Position)
+		}
+		s.updateHover(pe.Position)
+	case pointer.Scroll:
+		if factor := canvas.WheelZoomFactor(pe.Scroll.Y); factor != 1 {
+			s.camera.ZoomAt(pe.Position, factor)
+			s.clampCamera()
+		}
+		s.updateHover(pe.Position)
 	}
 }
 
@@ -338,7 +388,8 @@ func (s *AlgoScene) hitTestBar(pos f32.Point) int {
 	if !s.viewportValid {
 		return canvas.NoBar
 	}
-	return s.viewport.HitTestBar(pos.Round(), s.values)
+	world := s.camera.ScreenToWorld(pos)
+	return s.viewport.HitTestBar(world.Round(), s.values)
 }
 
 func (s *AlgoScene) validBar(index int) bool {
@@ -439,7 +490,7 @@ func (s *AlgoScene) inspectText() string {
 		)
 	}
 	if len(parts) == 0 {
-		return "将指针移到柱子上查看数值，点击柱子暂停并选中"
+		return "将指针移到柱子上查看数值，点击柱子暂停并选中 · 滚轮缩放 · 拖动平移"
 	}
 	return strings.Join(parts, " · ")
 }
@@ -540,6 +591,8 @@ func (s *AlgoScene) Element(
 						layout.Rigid(container.HorizontalSpace(th.Spacing.Small)),
 						layout.Rigid(primitive.VerticalDivider(th)),
 						layout.Rigid(container.HorizontalSpace(th.Spacing.Small)),
+						layout.Rigid(s.zoomButton.Element(th)),
+						layout.Rigid(container.HorizontalSpace(th.Spacing.Small)),
 						layout.Rigid(s.themeButton.Element(th)),
 					)
 				}),
@@ -552,12 +605,15 @@ func (s *AlgoScene) Element(
 					1,
 					func(gtx layout.Context) layout.Dimensions {
 						size := gtx.Constraints.Max
+						s.viewport, s.viewportValid = fitBarsViewport(gtx, s.values)
 						if size.X > 0 && size.Y > 0 {
+							s.canvasBounds = image.Rectangle{Max: size}
+							s.contentBounds = s.canvasBounds
+							s.clampCamera()
 							defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
 							event.Op(gtx.Ops, &s.canvasTag)
 						}
-						s.viewport, s.viewportValid = fitBarsViewport(gtx, s.values)
-						return drawBars(gtx, th, s.barView())
+						return drawBars(gtx, th, s.barView(), s.camera)
 					},
 				),
 			)

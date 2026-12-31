@@ -90,7 +90,7 @@ func TestMazeSceneFirstSteps(t *testing.T) {
 	if got := s.statusText(); got != wantInitial {
 		t.Fatalf("initial statusText = %q, want %q", got, wantInitial)
 	}
-	if got := s.inspectText(); got != "编辑：墙体（点击切换）" {
+	if got := s.inspectText(); got != "编辑：墙体（点击切换） · 滚轮缩放 · 拖动平移" {
 		t.Fatalf("initial inspectText = %q", got)
 	}
 
@@ -533,6 +533,11 @@ func TestMazeSceneClickEditsCell(t *testing.T) {
 		Buttons:  pointer.ButtonPrimary,
 		Position: center,
 	})
+	s.handlePointerEvent(pointer.Event{
+		Kind:     pointer.Release,
+		Source:   pointer.Mouse,
+		Position: center,
+	})
 	if !s.walls[target] {
 		t.Fatal("primary click should toggle wall by default")
 	}
@@ -557,6 +562,11 @@ func TestMazeSceneClickEditsCell(t *testing.T) {
 		Kind:     pointer.Press,
 		Source:   pointer.Mouse,
 		Buttons:  pointer.ButtonPrimary,
+		Position: center,
+	})
+	s.handlePointerEvent(pointer.Event{
+		Kind:     pointer.Release,
+		Source:   pointer.Mouse,
 		Position: center,
 	})
 	if s.start != target || s.walls[target] {
@@ -618,7 +628,7 @@ func TestMazeSceneInspectText(t *testing.T) {
 	}
 	s.walls[2] = false
 	s.handlePointerEvent(pointer.Event{Kind: pointer.Leave})
-	if got := s.inspectText(); got != "编辑：终点（点击移动）" {
+	if got := s.inspectText(); got != "编辑：终点（点击移动） · 滚轮缩放 · 拖动平移" {
 		t.Fatalf("inspectText after Leave = %q", got)
 	}
 }
@@ -653,8 +663,52 @@ func TestMazeSceneCanvasInputViaRouter(t *testing.T) {
 		Position: center,
 	})
 	s.handleCanvasInput(gtx)
+	r.Queue(pointer.Event{
+		Kind:     pointer.Release,
+		Source:   pointer.Mouse,
+		Position: center,
+	})
+	s.handleCanvasInput(gtx)
 	if !s.walls[target] {
-		t.Fatal("routed Press should toggle wall")
+		t.Fatal("routed click should toggle wall")
+	}
+
+	r.Queue(pointer.Event{
+		Kind:     pointer.Scroll,
+		Source:   pointer.Mouse,
+		Position: center,
+		Scroll:   f32.Pt(0, -120),
+	})
+	s.handleCanvasInput(gtx)
+	if s.camera.ZoomValue() <= 1 {
+		t.Fatalf("camera zoom after routed Scroll = %v, want > 1", s.camera.ZoomValue())
+	}
+	s.walls[target] = false
+	before := s.camera.Offset
+	r.Queue(pointer.Event{
+		Kind:     pointer.Press,
+		Source:   pointer.Mouse,
+		Buttons:  pointer.ButtonPrimary,
+		Position: center,
+	})
+	s.handleCanvasInput(gtx)
+	r.Queue(pointer.Event{
+		Kind:     pointer.Move,
+		Source:   pointer.Mouse,
+		Position: center.Add(f32.Pt(24, 12)),
+	})
+	s.handleCanvasInput(gtx)
+	if after := s.camera.Offset; after.X <= before.X || after.Y <= before.Y {
+		t.Fatalf("offset after routed Drag = %v, want > %v", after, before)
+	}
+	r.Queue(pointer.Event{
+		Kind:     pointer.Release,
+		Source:   pointer.Mouse,
+		Position: center,
+	})
+	s.handleCanvasInput(gtx)
+	if s.walls[target] {
+		t.Fatal("routed Drag release should not toggle wall")
 	}
 
 	r.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: f32.Pt(900, 900)})
@@ -873,5 +927,76 @@ func TestMazeSceneThemeToggle(t *testing.T) {
 	}
 	if s.themeButton.Text() != "深色" {
 		t.Fatalf("light theme button = %q, want 深色", s.themeButton.Text())
+	}
+}
+
+func TestMazeSceneCameraZoomPanAndReset(t *testing.T) {
+	th := style.NewTheme()
+	s := NewMazeScene()
+	gtx := mazeTestGtxAt(time.Unix(100, 0))
+	s.Element(th)(gtx)
+	s.syncButtons()
+	if s.zoomButton.Text() != "缩放 100%" || s.zoomButton.Active() {
+		t.Fatalf("initial zoom button: active=%v text=%q", s.zoomButton.Active(), s.zoomButton.Text())
+	}
+
+	anchor := f32.Pt(400, 300)
+	s.handlePointerEvent(pointer.Event{
+		Kind:     pointer.Scroll,
+		Position: anchor,
+		Scroll:   f32.Pt(0, -120),
+	})
+	if s.camera.ZoomValue() <= 1 {
+		t.Fatalf("camera zoom after wheel = %v, want > 1", s.camera.ZoomValue())
+	}
+	s.syncButtons()
+	wantText := fmt.Sprintf("缩放 %d%%", int(math.Round(float64(s.camera.ZoomValue())*100)))
+	if s.zoomButton.Text() != wantText || !s.zoomButton.Active() {
+		t.Fatalf("zoomed zoom button: active=%v text=%q, want active and %q", s.zoomButton.Active(), s.zoomButton.Text(), wantText)
+	}
+
+	target := 17
+	rect := s.viewport.CellRectAt(target)
+	world := f32.Pt(float32(rect.Min.X+rect.Dx()/2), float32(rect.Min.Y+rect.Dy()/2))
+	screen := s.camera.WorldToScreen(world)
+	if got := s.hitTestCell(screen); got != target {
+		t.Fatalf("zoomed hit test = %d, want %d", got, target)
+	}
+	if dims := s.Element(th)(gtx); dims.Size != gtx.Constraints.Max {
+		t.Fatalf("zoomed render size = %v, want %v", dims.Size, gtx.Constraints.Max)
+	}
+
+	before := s.camera.Offset
+	s.handlePointerEvent(pointer.Event{
+		Kind:     pointer.Press,
+		Source:   pointer.Mouse,
+		Buttons:  pointer.ButtonPrimary,
+		Position: screen,
+	})
+	s.handlePointerEvent(pointer.Event{
+		Kind:     pointer.Drag,
+		Source:   pointer.Mouse,
+		Position: screen.Add(f32.Pt(24, 12)),
+	})
+	after := s.camera.Offset
+	if after.X <= before.X || after.Y <= before.Y {
+		t.Fatalf("offset after drag = %v, want > %v", after, before)
+	}
+	s.handlePointerEvent(pointer.Event{
+		Kind:     pointer.Release,
+		Source:   pointer.Mouse,
+		Position: screen.Add(f32.Pt(24, 12)),
+	})
+	if s.walls[target] {
+		t.Fatal("drag release should not edit wall")
+	}
+
+	s.resetCamera()
+	s.syncButtons()
+	if !s.camera.IsDefault() {
+		t.Fatalf("camera after reset = %+v, want default", s.camera)
+	}
+	if s.zoomButton.Text() != "缩放 100%" || s.zoomButton.Active() {
+		t.Fatalf("reset zoom button: active=%v text=%q", s.zoomButton.Active(), s.zoomButton.Text())
 	}
 }
