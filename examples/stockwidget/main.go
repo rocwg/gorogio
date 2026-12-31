@@ -73,6 +73,7 @@ func main() {
 
 func run(w *app.Window, symbols []string) error {
 	widget := newStockWidget(w, symbols)
+	platform := newWindowPlatform()
 	var ops op.Ops
 	var lastSize image.Point
 	for {
@@ -81,17 +82,17 @@ func run(w *app.Window, symbols []string) error {
 			return e.Err
 		case app.ViewEvent:
 			if e.Valid() {
-				go applyPlatformWindow(e, w)
+				platform.Attach(e, w)
 			}
 		case app.ConfigEvent:
 			if e.Config.Size != lastSize {
 				lastSize = e.Config.Size
-				refreshRoundedRegion()
+				platform.ShapeChanged()
 			}
 		case app.FrameEvent:
 			if e.Size != lastSize {
 				lastSize = e.Size
-				refreshRoundedRegion()
+				platform.ShapeChanged()
 			}
 			now := time.Now()
 			widget.update(now)

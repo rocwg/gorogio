@@ -59,12 +59,38 @@ var (
 	procCreateRoundRectRgn   = gdi32.NewProc("CreateRoundRectRgn")
 	procDeleteObject         = gdi32.NewProc("DeleteObject")
 
-	platformWindowOnce sync.Once
-	regionUpdates      = make(chan struct{}, 1)
-	menuCommands       = make(chan uintptr, 4)
-	originalWndProc    atomic.Uintptr
-	wndProcCallback    = syscall.NewCallback(stockWndProc)
+	regionUpdates   = make(chan struct{}, 1)
+	menuCommands    = make(chan uintptr, 4)
+	originalWndProc atomic.Uintptr
+	wndProcCallback = syscall.NewCallback(stockWndProc)
 )
+
+type windowsPlatform struct {
+	once sync.Once
+}
+
+func newWindowPlatform() windowPlatform {
+	return &windowsPlatform{}
+}
+
+// Attach 在后台 goroutine 执行窗口定位与初始化：SetWindowPos/SetWindowRgn
+// 触发的 WM_WINDOWPOSCHANGED 会等待 Gio 当前帧完成，同步调用会与事件循环死锁。
+func (p *windowsPlatform) Attach(ev app.ViewEvent, w *app.Window) {
+	winEvent, ok := ev.(app.Win32ViewEvent)
+	if !ok || winEvent.HWND == 0 {
+		return
+	}
+	p.once.Do(func() {
+		hwnd := syscall.Handle(winEvent.HWND)
+		go func() {
+			placeBottomRight(hwnd)
+			installWindowProc(hwnd)
+			go regionWorker(hwnd)
+			go menuWorker(w)
+			p.ShapeChanged()
+		}()
+	})
+}
 
 type winRect struct {
 	Left, Top, Right, Bottom int32
@@ -79,23 +105,6 @@ type monitorInfo struct {
 	Monitor winRect
 	Work    winRect
 	Flags   uint32
-}
-
-// applyPlatformWindow 必须在后台 goroutine 调用：SetWindowPos/SetWindowRgn
-// 触发的 WM_WINDOWPOSCHANGED 会等待 Gio 当前帧完成，同步调用会与事件循环死锁。
-func applyPlatformWindow(ev app.ViewEvent, w *app.Window) {
-	winEvent, ok := ev.(app.Win32ViewEvent)
-	if !ok || winEvent.HWND == 0 {
-		return
-	}
-	platformWindowOnce.Do(func() {
-		hwnd := syscall.Handle(winEvent.HWND)
-		placeBottomRight(hwnd)
-		installWindowProc(hwnd)
-		go regionWorker(hwnd)
-		go menuWorker(w)
-		refreshRoundedRegion()
-	})
 }
 
 // installWindowProc 只拦截非客户区右键消息：整窗 ActionMove 让右键走标题栏
@@ -148,9 +157,9 @@ func menuWorker(w *app.Window) {
 	}
 }
 
-// refreshRoundedRegion 只发信号，由 regionWorker 异步更新窗口区域：Windows
-// 不会随窗口缩放自动调整 SetWindowRgn 设置的区域。
-func refreshRoundedRegion() {
+// ShapeChanged 异步刷新窗口圆角区域：Windows 不会随窗口缩放自动调整
+// SetWindowRgn 设置的区域。
+func (p *windowsPlatform) ShapeChanged() {
 	select {
 	case regionUpdates <- struct{}{}:
 	default:
