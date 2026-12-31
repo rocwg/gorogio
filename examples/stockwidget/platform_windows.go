@@ -59,18 +59,30 @@ var (
 	procCreateRoundRectRgn   = gdi32.NewProc("CreateRoundRectRgn")
 	procDeleteObject         = gdi32.NewProc("DeleteObject")
 
-	regionUpdates   = make(chan struct{}, 1)
-	menuCommands    = make(chan uintptr, 4)
-	originalWndProc atomic.Uintptr
-	wndProcCallback = syscall.NewCallback(stockWndProc)
+	activeWin32Platform atomic.Pointer[windowsPlatform]
+	wndProcCallback     = syscall.NewCallback(stockWndProc)
 )
 
 type windowsPlatform struct {
-	once sync.Once
+	once            sync.Once
+	closeOnce       sync.Once
+	done            chan struct{}
+	regionUpdates   chan struct{}
+	menuCommands    chan uintptr
+	originalWndProc atomic.Uintptr
 }
 
 func newWindowPlatform() windowPlatform {
-	return &windowsPlatform{}
+	return &windowsPlatform{
+		done:          make(chan struct{}),
+		regionUpdates: make(chan struct{}, 1),
+		menuCommands:  make(chan uintptr, 4),
+	}
+}
+
+func (p *windowsPlatform) Configure(w *app.Window) {
+	options := append(commonWindowOptions(), app.Decorated(false), app.TopMost(true))
+	w.Option(options...)
 }
 
 // Attach 在后台 goroutine 执行窗口定位与初始化：SetWindowPos/SetWindowRgn
@@ -84,9 +96,10 @@ func (p *windowsPlatform) Attach(ev app.ViewEvent, w *app.Window) {
 		hwnd := syscall.Handle(winEvent.HWND)
 		go func() {
 			placeBottomRight(hwnd)
-			installWindowProc(hwnd)
-			go regionWorker(hwnd)
-			go menuWorker(w)
+			activeWin32Platform.Store(p)
+			installWindowProc(hwnd, p)
+			go p.regionWorker(hwnd)
+			go p.menuWorker(w)
 			p.ShapeChanged()
 		}()
 	})
@@ -109,16 +122,17 @@ type monitorInfo struct {
 
 // installWindowProc 只拦截非客户区右键消息：整窗 ActionMove 让右键走标题栏
 // 消息而非 Gio 指针事件，其余消息全部转发给 Gio 原窗口过程。
-func installWindowProc(hwnd syscall.Handle) {
+func installWindowProc(hwnd syscall.Handle, p *windowsPlatform) {
 	orig, _, _ := procGetWindowLongPtrW.Call(uintptr(hwnd), gwlpWndProc)
 	if orig == 0 {
 		return
 	}
-	originalWndProc.Store(orig)
+	p.originalWndProc.Store(orig)
 	procSetWindowLongPtrW.Call(uintptr(hwnd), gwlpWndProc, wndProcCallback)
 }
 
 func stockWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
+	p := activeWin32Platform.Load()
 	switch msg {
 	case wmNCACTIVATE:
 		// Gio 保留 WS_OVERLAPPEDWINDOW 样式并靠 WM_NCCALCSIZE 去掉非客户区，
@@ -126,16 +140,26 @@ func stockWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 		// 且不改变激活标志。
 		return 1
 	case wmNCRButtonUp, wmContextMenu:
-		if cmd := showContextMenu(syscall.Handle(hwnd)); cmd != 0 {
-			menuCommands <- cmd
+		if p != nil {
+			if cmd := showContextMenu(syscall.Handle(hwnd)); cmd != 0 {
+				select {
+				case p.menuCommands <- cmd:
+				case <-p.done:
+				}
+			}
 		}
 		return 0
 	case wmNCDestroy:
-		if orig := originalWndProc.Load(); orig != 0 {
-			procSetWindowLongPtrW.Call(hwnd, gwlpWndProc, orig)
+		if p != nil {
+			if orig := p.originalWndProc.Load(); orig != 0 {
+				procSetWindowLongPtrW.Call(hwnd, gwlpWndProc, orig)
+			}
 		}
 	}
-	orig := originalWndProc.Load()
+	orig := uintptr(0)
+	if p != nil {
+		orig = p.originalWndProc.Load()
+	}
 	if orig == 0 {
 		ret, _, _ := procDefWindowProcW.Call(hwnd, msg, wParam, lParam)
 		return ret
@@ -146,13 +170,18 @@ func stockWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 
 // menuWorker 不能在窗口线程调用 w.Perform：Perform 会等待窗口循环处理
 // 唤醒消息，而窗口线程此时正阻塞在菜单模态循环或窗口过程中。
-func menuWorker(w *app.Window) {
-	for cmd := range menuCommands {
-		switch cmd {
-		case menuMinimize:
-			w.Perform(system.ActionMinimize)
-		case menuExit:
-			w.Perform(system.ActionClose)
+func (p *windowsPlatform) menuWorker(w *app.Window) {
+	for {
+		select {
+		case <-p.done:
+			return
+		case cmd := <-p.menuCommands:
+			switch cmd {
+			case menuMinimize:
+				w.Perform(system.ActionMinimize)
+			case menuExit:
+				w.Perform(system.ActionClose)
+			}
 		}
 	}
 }
@@ -161,14 +190,27 @@ func menuWorker(w *app.Window) {
 // SetWindowRgn 设置的区域。
 func (p *windowsPlatform) ShapeChanged() {
 	select {
-	case regionUpdates <- struct{}{}:
+	case p.regionUpdates <- struct{}{}:
 	default:
 	}
 }
 
-func regionWorker(hwnd syscall.Handle) {
+func (p *windowsPlatform) Close() {
+	p.closeOnce.Do(func() {
+		close(p.done)
+		activeWin32Platform.CompareAndSwap(p, nil)
+		p.originalWndProc.Store(0)
+	})
+}
+
+func (p *windowsPlatform) regionWorker(hwnd syscall.Handle) {
 	var lastWidth, lastHeight, lastRadius int32
-	for range regionUpdates {
+	for {
+		select {
+		case <-p.done:
+			return
+		case <-p.regionUpdates:
+		}
 		rect, ok := windowRect(hwnd)
 		if !ok {
 			continue

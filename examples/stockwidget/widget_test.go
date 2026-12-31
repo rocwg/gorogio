@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"image/color"
+	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -33,6 +35,15 @@ func TestNextDueSchedules(t *testing.T) {
 	}
 	if got := nextFrameDue(closed, tradingStatusAt(closed)); !got.Equal(open) {
 		t.Fatalf("收盘后 nextFrameDue = %v, want %v", got, open)
+	}
+
+	weekend := beijingTime(2027, 1, 2, 10, 0, 0)
+	weekendWake := beijingTime(2027, 1, 4, 9, 15, 0)
+	if got := nextFetchDue(weekend); !got.Equal(weekendWake) {
+		t.Fatalf("周末 nextFetchDue = %v, want %v", got, weekendWake)
+	}
+	if got := nextFrameDue(weekend, tradingStatusAt(weekend)); !got.Equal(weekendWake) {
+		t.Fatalf("周末 nextFrameDue = %v, want %v", got, weekendWake)
 	}
 }
 
@@ -73,6 +84,34 @@ func TestWidgetFetchesAndSleepsOutsideTrading(t *testing.T) {
 	}
 	if !w.nextFetch.Equal(wantWake) || !w.nextFrame.Equal(wantWake) {
 		t.Fatalf("非交易时段调度被改变: nextFetch=%v nextFrame=%v", w.nextFetch, w.nextFrame)
+	}
+}
+
+func TestWidgetSkipsWeekendPolling(t *testing.T) {
+	now := beijingTime(2027, 1, 2, 10, 0, 0)
+	quote := stockQuote{Symbol: "sz000717", Name: "中南股份", Price: "1.77", ChangePercent: -5.35, HasChange: true}
+	w, done := newTestWidget([]string{"sz000717"}, func(context.Context, []string) ([]stockQuote, error) {
+		return []stockQuote{quote}, nil
+	})
+
+	w.update(now)
+	if !w.fetching {
+		t.Fatal("首次更新应发起请求")
+	}
+	waitFetch(t, done)
+
+	w.update(now.Add(100 * time.Millisecond))
+	wantWake := beijingTime(2027, 1, 4, 9, 15, 0)
+	if !w.nextFetch.Equal(wantWake) || !w.nextFrame.Equal(wantWake) {
+		t.Fatalf("nextFetch=%v nextFrame=%v, want %v", w.nextFetch, w.nextFrame, wantWake)
+	}
+
+	w.update(now.Add(time.Minute))
+	if w.fetching {
+		t.Fatal("周末不应重复请求")
+	}
+	if !w.nextFetch.Equal(wantWake) || !w.nextFrame.Equal(wantWake) {
+		t.Fatalf("周末调度被改变: nextFetch=%v nextFrame=%v", w.nextFetch, w.nextFrame)
 	}
 }
 
@@ -131,6 +170,60 @@ func TestWidgetRetriesOutsideTradingOnError(t *testing.T) {
 	}
 }
 
+func TestWidgetCloseCancelsFetch(t *testing.T) {
+	started := make(chan struct{})
+	canceled := make(chan struct{})
+	w, _ := newTestWidget([]string{"sz000717"}, func(ctx context.Context, _ []string) ([]stockQuote, error) {
+		close(started)
+		<-ctx.Done()
+		close(canceled)
+		return nil, ctx.Err()
+	})
+
+	w.update(beijingTime(2026, 12, 31, 10, 0, 0))
+	select {
+	case <-started:
+	case <-time.After(time.Second):
+		t.Fatal("等待请求启动超时")
+	}
+	w.close()
+	select {
+	case <-canceled:
+	case <-time.After(time.Second):
+		t.Fatal("关闭挂件后请求未取消")
+	}
+}
+
+func TestWidgetSlowFetchErrorRetriesImmediately(t *testing.T) {
+	base := beijingTime(2026, 12, 31, 10, 0, 0)
+	release := make(chan struct{})
+	secondStarted := make(chan struct{})
+	var calls atomic.Int32
+	w, done := newTestWidget([]string{"sz000717"}, func(ctx context.Context, _ []string) ([]stockQuote, error) {
+		if calls.Add(1) == 1 {
+			<-release
+			return nil, errors.New("timeout")
+		}
+		close(secondStarted)
+		return []stockQuote{{Symbol: "sz000717", Name: "中南股份", Price: "1.77"}}, nil
+	})
+
+	w.update(base)
+	close(release)
+	waitFetch(t, done)
+
+	w.update(base.Add(1200 * time.Millisecond))
+	select {
+	case <-secondStarted:
+	case <-time.After(time.Second):
+		t.Fatal("慢请求失败后未立即重试")
+	}
+	if !w.fetching {
+		t.Fatal("慢请求失败后应立即进入下一次请求")
+	}
+	waitFetch(t, done)
+}
+
 func TestLabelTextStatesAndColors(t *testing.T) {
 	w := &stockWidget{}
 	if got := w.labelText(); got != "加载中..." {
@@ -175,12 +268,24 @@ func TestLabelTextStatesAndColors(t *testing.T) {
 	}
 }
 
+func (w *stockWidget) labelText() string {
+	rows := w.labelRows()
+	lines := make([]string, len(rows))
+	for i, row := range rows {
+		lines[i] = row.text
+	}
+	return strings.Join(lines, "\n")
+}
+
 func newTestWidget(symbols []string, fetch func(context.Context, []string) ([]stockQuote, error)) (*stockWidget, chan struct{}) {
 	done := make(chan struct{}, 16)
+	ctx, cancel := context.WithCancel(context.Background())
 	w := &stockWidget{
 		symbols:    symbols,
 		fetch:      fetch,
 		invalidate: func() { done <- struct{}{} },
+		ctx:        ctx,
+		cancel:     cancel,
 		results:    make(chan fetchResult, 1),
 	}
 	return w, done

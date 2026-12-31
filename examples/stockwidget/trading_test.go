@@ -126,6 +126,18 @@ func TestTradingStatusAt(t *testing.T) {
 			label:   "非交易时间",
 			barText: "非交易时间 (0%)",
 		},
+		{
+			name:    "周六交易时段",
+			at:      beijingTime(2027, 1, 2, 10, 0, 0),
+			label:   "非交易时间",
+			barText: "非交易时间 (0%)",
+		},
+		{
+			name:    "周日下午交易时段",
+			at:      beijingTime(2027, 1, 3, 14, 0, 0),
+			label:   "非交易时间",
+			barText: "非交易时间 (0%)",
+		},
 	}
 
 	for _, tt := range tests {
@@ -172,6 +184,16 @@ func TestNextMarketWake(t *testing.T) {
 			name: "午间休市",
 			at:   beijingTime(2026, 12, 31, 12, 15, 0),
 			want: beijingTime(2026, 12, 31, 13, 0, 0),
+		},
+		{
+			name: "上午交易中",
+			at:   beijingTime(2026, 12, 31, 10, 0, 0),
+			want: beijingTime(2026, 12, 31, 10, 0, 1),
+		},
+		{
+			name: "下午交易中",
+			at:   beijingTime(2026, 12, 31, 14, 0, 0),
+			want: beijingTime(2026, 12, 31, 14, 0, 1),
 		},
 		{
 			name: "收盘后",

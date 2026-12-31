@@ -7,10 +7,12 @@ import (
 
 const (
 	morningStart          = 9*3600 + 15*60
+	callAuctionEnd        = 9*3600 + 25*60
+	morningOpen           = 9*3600 + 30*60
 	morningEnd            = 11*3600 + 30*60
-	noonStart             = 11*3600 + 30*60
+	noonStart             = morningEnd
 	noonEnd               = 13 * 3600
-	afternoonStart        = 13 * 3600
+	afternoonStart        = noonEnd
 	afternoonAuctionStart = 14*3600 + 57*60
 	afternoonEnd          = 15 * 3600
 )
@@ -34,15 +36,18 @@ func (s tradingStatus) BarText() string {
 
 func tradingStatusAt(t time.Time) tradingStatus {
 	bt := t.In(chinaLocation)
+	if !isWeekday(bt.Weekday()) {
+		return tradingStatus{Label: "非交易时间"}
+	}
 	sec := bt.Hour()*3600 + bt.Minute()*60 + bt.Second()
 	switch {
 	case sec >= morningStart && sec < morningEnd:
 		percent := (sec - morningStart) * 100 / (morningEnd - morningStart)
 		switch {
-		case sec < 9*3600+25*60:
-			return sessionStatus("盘前竞价", percent, 9*3600+25*60-sec, true)
-		case sec < 9*3600+30*60:
-			return sessionStatus("开盘等待", percent, 9*3600+30*60-sec, true)
+		case sec < callAuctionEnd:
+			return sessionStatus("盘前竞价", percent, callAuctionEnd-sec, true)
+		case sec < morningOpen:
+			return sessionStatus("开盘等待", percent, morningOpen-sec, true)
 		default:
 			return sessionStatus("交易中", percent, morningEnd-sec, true)
 		}
@@ -60,8 +65,8 @@ func tradingStatusAt(t time.Time) tradingStatus {
 	}
 }
 
-// nextMarketWake 返回严格晚于 t 的下一个行情/渲染唤醒时刻：非交易时段为下一
-// 工作日 9:15，午间休市为当日 13:00。
+// nextMarketWake 返回严格晚于 t 的下一个行情/渲染唤醒时刻：交易时段为
+// refreshInterval 后，午间休市为当日 13:00，其余非交易时段为下一工作日 9:15。
 func nextMarketWake(t time.Time) time.Time {
 	bt := t.In(chinaLocation)
 	year, month, day := bt.Date()
@@ -70,8 +75,12 @@ func nextMarketWake(t time.Time) time.Time {
 		switch {
 		case sec < morningStart:
 			return time.Date(year, month, day, 9, 15, 0, 0, chinaLocation)
+		case sec >= morningStart && sec < morningEnd:
+			return t.Add(refreshInterval)
 		case sec >= noonStart && sec < noonEnd:
 			return time.Date(year, month, day, 13, 0, 0, 0, chinaLocation)
+		case sec >= afternoonStart && sec < afternoonEnd:
+			return t.Add(refreshInterval)
 		}
 	}
 	for offset := 1; offset <= 7; offset++ {

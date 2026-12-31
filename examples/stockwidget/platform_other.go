@@ -4,12 +4,18 @@ package main
 
 import "gioui.org/app"
 
-type noopPlatform struct{}
+type fallbackPlatform struct{}
 
 func newWindowPlatform() windowPlatform {
-	return noopPlatform{}
+	return fallbackPlatform{}
 }
 
-func (noopPlatform) Attach(app.ViewEvent, *app.Window) {}
+func (fallbackPlatform) Configure(w *app.Window) {
+	w.Option(commonWindowOptions()...)
+}
 
-func (noopPlatform) ShapeChanged() {}
+func (fallbackPlatform) Attach(app.ViewEvent, *app.Window) {}
+
+func (fallbackPlatform) ShapeChanged() {}
+
+func (fallbackPlatform) Close() {}
