@@ -203,8 +203,8 @@ func TestMazeSceneSeekRebuildsState(t *testing.T) {
 	if s.pulse != nil {
 		t.Fatal("seek should clear pulse animation")
 	}
-	if math.Abs(s.timeline.Value()-float64(target)) > 1e-3 {
-		t.Fatalf("timeline value after seek = %v, want %d", s.timeline.Value(), target)
+	if math.Abs(s.playbackBar.Timeline().Value()-float64(target)) > 1e-3 {
+		t.Fatalf("timeline value after seek = %v, want %d", s.playbackBar.Timeline().Value(), target)
 	}
 
 	s.seek(0)
@@ -229,8 +229,8 @@ func TestMazeSceneSeekRebuildsState(t *testing.T) {
 	if s.last != (Step{Kind: Done}) {
 		t.Fatalf("last at end = %+v, want Done", s.last)
 	}
-	if math.Abs(s.timeline.Value()-float64(total)) > 1e-3 {
-		t.Fatalf("timeline value at end = %v, want %d", s.timeline.Value(), total)
+	if math.Abs(s.playbackBar.Timeline().Value()-float64(total)) > 1e-3 {
+		t.Fatalf("timeline value at end = %v, want %d", s.playbackBar.Timeline().Value(), total)
 	}
 }
 
@@ -301,7 +301,7 @@ func TestMazeSceneTimelineDragSeeks(t *testing.T) {
 	gtx.Ops = &ops
 	gtx.Source = r.Source()
 
-	s.timeline.Element(th)(gtx)
+	s.playbackBar.Timeline().Element(th)(gtx)
 	r.Frame(&ops)
 
 	// material.Slider 左右各留 6px thumb 半径，100px 对应滑轨中点。
@@ -311,7 +311,7 @@ func TestMazeSceneTimelineDragSeeks(t *testing.T) {
 		Buttons:  pointer.ButtonPrimary,
 		Position: f32.Pt(100, 24),
 	})
-	s.timeline.Update(gtx)
+	s.playbackBar.Timeline().Update(gtx)
 
 	if s.player.Cursor() != wantCursor || s.player.Playing() {
 		t.Fatalf(
@@ -333,8 +333,8 @@ func TestMazeSceneTimelineDragSeeks(t *testing.T) {
 	if s.pulse != nil {
 		t.Fatal("timeline drag should clear pulse")
 	}
-	if math.Abs(s.timeline.Value()-float64(wantCursor)) > 1e-3 {
-		t.Fatalf("timeline value after drag = %v, want %d", s.timeline.Value(), wantCursor)
+	if math.Abs(s.playbackBar.Timeline().Value()-float64(wantCursor)) > 1e-3 {
+		t.Fatalf("timeline value after drag = %v, want %d", s.playbackBar.Timeline().Value(), wantCursor)
 	}
 }
 
@@ -415,8 +415,8 @@ func TestMazeSceneEditWall(t *testing.T) {
 	if s.hasLast || s.last != (Step{}) || s.pulse != nil {
 		t.Fatalf("step state after edit: last=%+v hasLast=%v pulse=%v", s.last, s.hasLast, s.pulse)
 	}
-	if math.Abs(s.timeline.Value()) > 1e-3 {
-		t.Fatalf("timeline value after edit = %v, want 0", s.timeline.Value())
+	if math.Abs(s.playbackBar.Timeline().Value()) > 1e-3 {
+		t.Fatalf("timeline value after edit = %v, want 0", s.playbackBar.Timeline().Value())
 	}
 
 	beforeSteps := s.player.Total()
@@ -777,7 +777,7 @@ func TestMazeSceneCycleSpeed(t *testing.T) {
 		t.Fatalf("initial speed = %v, want 1", s.player.Speed())
 	}
 	for i, want := range []float64{2, 4, 1, 2} {
-		s.cycleSpeed()
+		s.playbackBar.CycleSpeed(s.now)
 		if s.player.Speed() != want {
 			t.Fatalf("after cycle %d: speed = %v, want %v", i+1, s.player.Speed(), want)
 		}
@@ -803,17 +803,17 @@ func TestMazeSceneButtonStates(t *testing.T) {
 	s.now = t0
 	s.syncButtons()
 
-	if s.playButton.Text() != "播放" || s.playButton.Disabled() {
-		t.Fatalf("initial play button: text=%q disabled=%v", s.playButton.Text(), s.playButton.Disabled())
+	if s.playbackBar.PlayButton().Text() != "播放" || s.playbackBar.PlayButton().Disabled() {
+		t.Fatalf("initial play button: text=%q disabled=%v", s.playbackBar.PlayButton().Text(), s.playbackBar.PlayButton().Disabled())
 	}
-	if !s.prevButton.Disabled() || !s.resetButton.Disabled() {
+	if !s.playbackBar.PrevButton().Disabled() || !s.playbackBar.ResetButton().Disabled() {
 		t.Fatal("prev/reset should be disabled at start")
 	}
-	if s.stepButton.Disabled() {
+	if s.playbackBar.StepButton().Disabled() {
 		t.Fatal("step should be enabled at start")
 	}
-	if !s.speedButton.Active() || s.speedButton.Text() != "速度 1x" {
-		t.Fatalf("speed button: active=%v text=%q", s.speedButton.Active(), s.speedButton.Text())
+	if !s.playbackBar.SpeedButton().Active() || s.playbackBar.SpeedButton().Text() != "速度 1x" {
+		t.Fatalf("speed button: active=%v text=%q", s.playbackBar.SpeedButton().Active(), s.playbackBar.SpeedButton().Text())
 	}
 	if !s.wallButton.Active() || s.startButton.Active() || s.endButton.Active() {
 		t.Fatalf(
@@ -845,49 +845,49 @@ func TestMazeSceneButtonStates(t *testing.T) {
 		)
 	}
 
-	s.cycleSpeed()
+	s.playbackBar.CycleSpeed(s.now)
 	s.syncButtons()
-	if s.speedButton.Text() != "速度 2x" || !s.speedButton.Active() {
-		t.Fatalf("after speed cycle: active=%v text=%q", s.speedButton.Active(), s.speedButton.Text())
+	if s.playbackBar.SpeedButton().Text() != "速度 2x" || !s.playbackBar.SpeedButton().Active() {
+		t.Fatalf("after speed cycle: active=%v text=%q", s.playbackBar.SpeedButton().Active(), s.playbackBar.SpeedButton().Text())
 	}
 
 	s.manualStep()
 	s.syncButtons()
-	if s.prevButton.Disabled() || s.resetButton.Disabled() {
+	if s.playbackBar.PrevButton().Disabled() || s.playbackBar.ResetButton().Disabled() {
 		t.Fatal("prev/reset should be enabled after stepping")
 	}
 
 	s.player.Toggle(t0)
 	s.syncButtons()
-	if s.playButton.Text() != "暂停" || s.resetButton.Disabled() {
-		t.Fatalf("playing buttons: play=%q resetDisabled=%v", s.playButton.Text(), s.resetButton.Disabled())
+	if s.playbackBar.PlayButton().Text() != "暂停" || s.playbackBar.ResetButton().Disabled() {
+		t.Fatalf("playing buttons: play=%q resetDisabled=%v", s.playbackBar.PlayButton().Text(), s.playbackBar.ResetButton().Disabled())
 	}
 	s.player.Pause()
 	s.syncButtons()
-	if s.playButton.Text() != "播放" {
-		t.Fatalf("paused play button text = %q, want 播放", s.playButton.Text())
+	if s.playbackBar.PlayButton().Text() != "播放" {
+		t.Fatalf("paused play button text = %q, want 播放", s.playbackBar.PlayButton().Text())
 	}
 
 	for !s.player.Done() {
 		s.manualStep()
 	}
 	s.syncButtons()
-	if !s.playButton.Disabled() || !s.stepButton.Disabled() {
+	if !s.playbackBar.PlayButton().Disabled() || !s.playbackBar.StepButton().Disabled() {
 		t.Fatal("play/step should be disabled at done")
 	}
-	if s.playButton.Text() != "播放" {
-		t.Fatalf("done play button text = %q, want 播放", s.playButton.Text())
+	if s.playbackBar.PlayButton().Text() != "播放" {
+		t.Fatalf("done play button text = %q, want 播放", s.playbackBar.PlayButton().Text())
 	}
-	if s.prevButton.Disabled() || s.resetButton.Disabled() {
+	if s.playbackBar.PrevButton().Disabled() || s.playbackBar.ResetButton().Disabled() {
 		t.Fatal("prev/reset should stay enabled at done")
 	}
 
 	s.reset()
 	s.syncButtons()
-	if !s.prevButton.Disabled() || !s.resetButton.Disabled() {
+	if !s.playbackBar.PrevButton().Disabled() || !s.playbackBar.ResetButton().Disabled() {
 		t.Fatal("prev/reset should be disabled after reset")
 	}
-	if s.playButton.Disabled() || s.stepButton.Disabled() {
+	if s.playbackBar.PlayButton().Disabled() || s.playbackBar.StepButton().Disabled() {
 		t.Fatal("play/step should be enabled after reset")
 	}
 }

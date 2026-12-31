@@ -745,8 +745,8 @@ func TestAlgoSceneSeekRebuildsState(t *testing.T) {
 	if s.swapAnim != nil {
 		t.Fatal("seek should clear swap animation")
 	}
-	if math.Abs(s.timeline.Value()-float64(target)) > 1e-3 {
-		t.Fatalf("timeline value after seek = %v, want %d", s.timeline.Value(), target)
+	if math.Abs(s.playbackBar.Timeline().Value()-float64(target)) > 1e-3 {
+		t.Fatalf("timeline value after seek = %v, want %d", s.playbackBar.Timeline().Value(), target)
 	}
 
 	s.seek(0)
@@ -783,8 +783,8 @@ func TestAlgoSceneSeekRebuildsState(t *testing.T) {
 	if s.last.Kind != Done {
 		t.Fatalf("last at end = %+v, want Done", s.last)
 	}
-	if math.Abs(s.timeline.Value()-float64(s.player.Total())) > 1e-3 {
-		t.Fatalf("timeline value at end = %v, want %d", s.timeline.Value(), s.player.Total())
+	if math.Abs(s.playbackBar.Timeline().Value()-float64(s.player.Total())) > 1e-3 {
+		t.Fatalf("timeline value at end = %v, want %d", s.playbackBar.Timeline().Value(), s.player.Total())
 	}
 }
 
@@ -851,7 +851,7 @@ func TestAlgoSceneTimelineDragSeeks(t *testing.T) {
 	gtx.Ops = &ops
 	gtx.Source = r.Source()
 
-	s.timeline.Element(th)(gtx)
+	s.playbackBar.Timeline().Element(th)(gtx)
 	r.Frame(&ops)
 
 	// material.Slider 左右各留 6px thumb 半径，100px 对应滑轨中点。
@@ -861,7 +861,7 @@ func TestAlgoSceneTimelineDragSeeks(t *testing.T) {
 		Buttons:  pointer.ButtonPrimary,
 		Position: f32.Pt(100, 24),
 	})
-	s.timeline.Update(gtx)
+	s.playbackBar.Timeline().Update(gtx)
 
 	if s.player.Cursor() != wantCursor || s.player.Playing() {
 		t.Fatalf(
@@ -884,8 +884,8 @@ func TestAlgoSceneTimelineDragSeeks(t *testing.T) {
 	if s.swapAnim != nil {
 		t.Fatal("timeline drag should clear swap animation")
 	}
-	if math.Abs(s.timeline.Value()-float64(wantCursor)) > 1e-3 {
-		t.Fatalf("timeline value after drag = %v, want %d", s.timeline.Value(), wantCursor)
+	if math.Abs(s.playbackBar.Timeline().Value()-float64(wantCursor)) > 1e-3 {
+		t.Fatalf("timeline value after drag = %v, want %d", s.playbackBar.Timeline().Value(), wantCursor)
 	}
 }
 
@@ -948,8 +948,8 @@ func TestAlgoSceneNewData(t *testing.T) {
 	if s.selected != canvas.NoBar || s.hovered != canvas.NoBar {
 		t.Fatalf("selection/hover after newData = %d/%d, want NoBar", s.selected, s.hovered)
 	}
-	if math.Abs(s.timeline.Value()) > 1e-3 {
-		t.Fatalf("timeline value after newData = %v, want 0", s.timeline.Value())
+	if math.Abs(s.playbackBar.Timeline().Value()) > 1e-3 {
+		t.Fatalf("timeline value after newData = %v, want 0", s.playbackBar.Timeline().Value())
 	}
 }
 
@@ -1003,16 +1003,16 @@ func TestAlgoSceneToggleSize(t *testing.T) {
 		if s.selected != canvas.NoBar || s.hovered != canvas.NoBar {
 			t.Fatalf("%s: selection/hover = %d/%d, want NoBar", label, s.selected, s.hovered)
 		}
-		if math.Abs(s.timeline.Value()) > 1e-3 {
-			t.Fatalf("%s: timeline value = %v, want 0", label, s.timeline.Value())
+		if math.Abs(s.playbackBar.Timeline().Value()) > 1e-3 {
+			t.Fatalf("%s: timeline value = %v, want 0", label, s.playbackBar.Timeline().Value())
 		}
 	}
 
 	s.toggleSize()
 	assertReset(t, 50, "20->50")
 
-	s.timeline.SetValue(float64(s.player.Total() + 1000))
-	s.syncSlider()
+	s.playbackBar.Timeline().SetValue(float64(s.player.Total() + 1000))
+	s.playbackBar.Sync()
 	s.Element(th)(testGtxAt(t0))
 	if !s.viewportValid {
 		t.Fatal("viewport should stay valid with 50 bars")
@@ -1034,7 +1034,7 @@ func TestAlgoSceneCycleSpeed(t *testing.T) {
 		t.Fatalf("initial speed = %v, want 1", s.player.Speed())
 	}
 	for i, want := range []float64{2, 4, 1, 2} {
-		s.cycleSpeed()
+		s.playbackBar.CycleSpeed(s.now)
 		if s.player.Speed() != want {
 			t.Fatalf("after cycle %d: speed = %v, want %v", i+1, s.player.Speed(), want)
 		}
@@ -1047,17 +1047,17 @@ func TestAlgoSceneButtonStates(t *testing.T) {
 	s.now = t0
 	s.syncButtons()
 
-	if s.playButton.Text() != "播放" || s.playButton.Disabled() {
-		t.Fatalf("initial play button: text=%q disabled=%v", s.playButton.Text(), s.playButton.Disabled())
+	if s.playbackBar.PlayButton().Text() != "播放" || s.playbackBar.PlayButton().Disabled() {
+		t.Fatalf("initial play button: text=%q disabled=%v", s.playbackBar.PlayButton().Text(), s.playbackBar.PlayButton().Disabled())
 	}
-	if !s.prevButton.Disabled() || !s.resetButton.Disabled() {
+	if !s.playbackBar.PrevButton().Disabled() || !s.playbackBar.ResetButton().Disabled() {
 		t.Fatal("prev/reset should be disabled at start")
 	}
-	if s.stepButton.Disabled() {
+	if s.playbackBar.StepButton().Disabled() {
 		t.Fatal("step should be enabled at start")
 	}
-	if !s.speedButton.Active() || s.speedButton.Text() != "速度 1x" {
-		t.Fatalf("speed button: active=%v text=%q", s.speedButton.Active(), s.speedButton.Text())
+	if !s.playbackBar.SpeedButton().Active() || s.playbackBar.SpeedButton().Text() != "速度 1x" {
+		t.Fatalf("speed button: active=%v text=%q", s.playbackBar.SpeedButton().Active(), s.playbackBar.SpeedButton().Text())
 	}
 	if !s.algorithmButton.Active() || s.algorithmButton.Text() != "算法 冒泡" {
 		t.Fatalf("algorithm button: active=%v text=%q", s.algorithmButton.Active(), s.algorithmButton.Text())
@@ -1068,26 +1068,26 @@ func TestAlgoSceneButtonStates(t *testing.T) {
 
 	s.manualStep()
 	s.syncButtons()
-	if s.prevButton.Disabled() || s.resetButton.Disabled() {
+	if s.playbackBar.PrevButton().Disabled() || s.playbackBar.ResetButton().Disabled() {
 		t.Fatal("prev/reset should be enabled after stepping")
 	}
 
 	s.player.Toggle(t0)
 	s.syncButtons()
-	if s.playButton.Text() != "暂停" || s.resetButton.Disabled() {
-		t.Fatalf("playing buttons: play=%q resetDisabled=%v", s.playButton.Text(), s.resetButton.Disabled())
+	if s.playbackBar.PlayButton().Text() != "暂停" || s.playbackBar.ResetButton().Disabled() {
+		t.Fatalf("playing buttons: play=%q resetDisabled=%v", s.playbackBar.PlayButton().Text(), s.playbackBar.ResetButton().Disabled())
 	}
 	s.player.Pause()
 	s.syncButtons()
-	if s.playButton.Text() != "播放" {
-		t.Fatalf("paused play button text = %q, want 播放", s.playButton.Text())
+	if s.playbackBar.PlayButton().Text() != "播放" {
+		t.Fatalf("paused play button text = %q, want 播放", s.playbackBar.PlayButton().Text())
 	}
 
-	s.cycleSpeed()
+	s.playbackBar.CycleSpeed(s.now)
 	s.toggleAlgorithm()
 	s.syncButtons()
-	if s.speedButton.Text() != "速度 2x" || !s.speedButton.Active() {
-		t.Fatalf("after speed cycle: active=%v text=%q", s.speedButton.Active(), s.speedButton.Text())
+	if s.playbackBar.SpeedButton().Text() != "速度 2x" || !s.playbackBar.SpeedButton().Active() {
+		t.Fatalf("after speed cycle: active=%v text=%q", s.playbackBar.SpeedButton().Active(), s.playbackBar.SpeedButton().Text())
 	}
 	if s.algorithmButton.Text() != "算法 插入" || !s.algorithmButton.Active() {
 		t.Fatalf("after algorithm toggle: active=%v text=%q", s.algorithmButton.Active(), s.algorithmButton.Text())
@@ -1097,22 +1097,22 @@ func TestAlgoSceneButtonStates(t *testing.T) {
 		s.manualStep()
 	}
 	s.syncButtons()
-	if !s.playButton.Disabled() || !s.stepButton.Disabled() {
+	if !s.playbackBar.PlayButton().Disabled() || !s.playbackBar.StepButton().Disabled() {
 		t.Fatal("play/step should be disabled at done")
 	}
-	if s.playButton.Text() != "播放" {
-		t.Fatalf("done play button text = %q, want 播放", s.playButton.Text())
+	if s.playbackBar.PlayButton().Text() != "播放" {
+		t.Fatalf("done play button text = %q, want 播放", s.playbackBar.PlayButton().Text())
 	}
-	if s.prevButton.Disabled() || s.resetButton.Disabled() {
+	if s.playbackBar.PrevButton().Disabled() || s.playbackBar.ResetButton().Disabled() {
 		t.Fatal("prev/reset should stay enabled at done")
 	}
 
 	s.reset()
 	s.syncButtons()
-	if !s.prevButton.Disabled() || !s.resetButton.Disabled() {
+	if !s.playbackBar.PrevButton().Disabled() || !s.playbackBar.ResetButton().Disabled() {
 		t.Fatal("prev/reset should be disabled after reset")
 	}
-	if s.playButton.Disabled() || s.stepButton.Disabled() {
+	if s.playbackBar.PlayButton().Disabled() || s.playbackBar.StepButton().Disabled() {
 		t.Fatal("play/step should be enabled after reset")
 	}
 }

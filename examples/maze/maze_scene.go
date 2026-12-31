@@ -28,8 +28,6 @@ import (
 
 const baseStepInterval = 120 * time.Millisecond
 
-var speedChoices = []float64{1, 2, 4}
-
 type editMode int
 
 const (
@@ -77,17 +75,12 @@ type MazeScene struct {
 	now    time.Time
 	theme  *style.Theme
 
-	playButton  *component.Button
-	prevButton  *component.Button
-	stepButton  *component.Button
-	resetButton *component.Button
-	speedButton *component.Button
+	playbackBar *component.PlaybackBar[Step]
 	wallButton  *component.Button
 	startButton *component.Button
 	endButton   *component.Button
 	themeButton *component.Button
 	zoomButton  *component.Button
-	timeline    *component.Slider
 }
 
 // NewMazeScene 创建带内置迷宫的 BFS 可视化场景。
@@ -114,16 +107,6 @@ func newMazeSceneWith(walls []bool, start, end int) *MazeScene {
 		player:  playback.NewPlayer(BFSSteps(wallsCopy, start, end), baseStepInterval),
 	}
 
-	scene.playButton = component.NewButton("播放").
-		SetVariant(component.ButtonPrimary).
-		SetCompact(true).
-		OnClick(func() {
-			scene.player.Toggle(scene.now)
-		})
-	scene.prevButton = newToolbarButton("上一步").OnClick(scene.stepBack)
-	scene.stepButton = newToolbarButton("单步").OnClick(scene.manualStep)
-	scene.resetButton = newToolbarButton("重置").OnClick(scene.reset)
-	scene.speedButton = newToolbarButton("速度").OnClick(scene.cycleSpeed)
 	scene.wallButton = newToolbarButton("画墙").OnClick(func() {
 		scene.setEditMode(editWall)
 	})
@@ -135,13 +118,14 @@ func newMazeSceneWith(walls []bool, start, end int) *MazeScene {
 	})
 	scene.themeButton = newToolbarButton("深色").OnClick(scene.toggleTheme)
 	scene.zoomButton = newToolbarButton("缩放 100%").OnClick(scene.camera.Reset)
-	scene.timeline = component.NewSlider(0, float64(scene.player.Total()))
-	scene.timeline.OnChange(func(value float64) {
-		scene.seek(int(math.Round(value)))
-	})
+	scene.playbackBar = component.NewPlaybackBar(scene.player).
+		OnPrev(scene.stepBack).
+		OnStep(scene.manualStep).
+		OnReset(scene.reset).
+		OnSeek(scene.seek)
 
 	scene.replayTo(0)
-	scene.syncSlider()
+	scene.playbackBar.Sync()
 	return scene
 }
 
@@ -150,17 +134,12 @@ func (s *MazeScene) Update(gtx layout.Context) {
 	s.now = gtx.Now
 	s.syncButtons()
 
-	s.playButton.Update(gtx)
-	s.prevButton.Update(gtx)
-	s.stepButton.Update(gtx)
-	s.resetButton.Update(gtx)
-	s.speedButton.Update(gtx)
+	s.playbackBar.Update(gtx)
 	s.wallButton.Update(gtx)
 	s.startButton.Update(gtx)
 	s.endButton.Update(gtx)
 	s.themeButton.Update(gtx)
 	s.zoomButton.Update(gtx)
-	s.timeline.Update(gtx)
 
 	s.handleCanvasInput(gtx)
 
@@ -172,7 +151,7 @@ func (s *MazeScene) Update(gtx layout.Context) {
 			s.applyStep(steps[i], gtx.Now)
 		}
 	}
-	s.syncSlider()
+	s.playbackBar.Sync()
 
 	if s.pulse != nil &&
 		gtx.Now.Sub(s.pulse.start) >= s.pulse.duration {
@@ -193,7 +172,7 @@ func (s *MazeScene) manualStep() {
 	if step, ok := s.player.Step(); ok {
 		s.applyStep(step, s.now)
 	}
-	s.syncSlider()
+	s.playbackBar.Sync()
 }
 
 func (s *MazeScene) stepBack() {
@@ -203,7 +182,7 @@ func (s *MazeScene) stepBack() {
 func (s *MazeScene) seek(cursor int) {
 	s.player.Seek(cursor)
 	s.replayTo(s.player.Cursor())
-	s.syncSlider()
+	s.playbackBar.Sync()
 }
 
 func (s *MazeScene) replayTo(cursor int) {
@@ -216,22 +195,8 @@ func (s *MazeScene) replayTo(cursor int) {
 	s.pulse = nil
 }
 
-func (s *MazeScene) syncSlider() {
-	s.timeline.SetRange(0, float64(s.player.Total()))
-	s.timeline.SetValue(float64(s.player.Cursor()))
-}
-
 func (s *MazeScene) syncButtons() {
-	if s.player.Playing() {
-		s.playButton.SetText("暂停")
-	} else {
-		s.playButton.SetText("播放")
-	}
-	s.playButton.SetDisabled(s.player.Done())
-	s.prevButton.SetDisabled(s.player.Cursor() <= 0)
-	s.stepButton.SetDisabled(s.player.Done())
-	s.resetButton.SetDisabled(s.player.Cursor() == 0 && !s.player.Playing())
-	s.speedButton.SetText("速度 " + speedText(s.player.Speed())).SetActive(true)
+	s.playbackBar.Sync()
 	s.wallButton.SetActive(s.mode == editWall)
 	s.startButton.SetActive(s.mode == editStart)
 	s.endButton.SetActive(s.mode == editEnd)
@@ -260,18 +225,7 @@ func newToolbarButton(text string) *component.Button {
 func (s *MazeScene) reset() {
 	s.player.Reset()
 	s.replayTo(0)
-	s.syncSlider()
-}
-
-func (s *MazeScene) cycleSpeed() {
-	next := speedChoices[0]
-	for _, speed := range speedChoices {
-		if speed > s.player.Speed() {
-			next = speed
-			break
-		}
-	}
-	s.player.SetSpeed(s.now, next)
+	s.playbackBar.Sync()
 }
 
 func (s *MazeScene) setEditMode(mode editMode) {
@@ -316,6 +270,7 @@ func (s *MazeScene) rebuildMaze() {
 	speed := s.player.Speed()
 	s.player = playback.NewPlayer(BFSSteps(s.walls, s.start, s.end), baseStepInterval)
 	s.player.SetSpeed(s.now, speed)
+	s.playbackBar.SetPlayer(s.player)
 	s.reset()
 }
 
@@ -554,16 +509,6 @@ func (s *MazeScene) Element(th *style.Theme) layout.Widget {
 			s.syncButtons()
 			pal := mazePaletteFor(th)
 
-			playback := container.Row(
-				container.Options{
-					Spacing:   th.Spacing.Small,
-					Alignment: layout.Middle,
-				},
-				s.playButton.Element(th),
-				s.prevButton.Element(th),
-				s.stepButton.Element(th),
-				s.resetButton.Element(th),
-			)
 			editModes := container.Row(
 				container.Options{
 					Spacing:   th.Spacing.Small,
@@ -575,11 +520,11 @@ func (s *MazeScene) Element(th *style.Theme) layout.Widget {
 			)
 			controls := container.Row(
 				container.Options{Alignment: layout.Middle},
-				playback,
+				s.playbackBar.TransportElement(th),
 				container.HorizontalSpace(th.Spacing.Small),
 				primitive.VerticalDivider(th),
 				container.HorizontalSpace(th.Spacing.Small),
-				s.speedButton.Element(th),
+				s.playbackBar.SpeedElement(th),
 				container.HorizontalSpace(th.Spacing.Small),
 				primitive.VerticalDivider(th),
 				container.HorizontalSpace(th.Spacing.Small),
@@ -609,7 +554,7 @@ func (s *MazeScene) Element(th *style.Theme) layout.Widget {
 						Alignment: layout.Middle,
 					}.Layout(
 						gtx,
-						container.Expand(s.timeline.Element(th)),
+						container.Expand(s.playbackBar.TimelineElement(th)),
 						layout.Rigid(container.HorizontalSpace(8)),
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 							return primitive.Caption(
