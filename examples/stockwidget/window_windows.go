@@ -32,6 +32,7 @@ var (
 	procDeleteObject         = gdi32.NewProc("DeleteObject")
 
 	platformWindowOnce sync.Once
+	regionUpdates      = make(chan struct{}, 1)
 )
 
 type winRect struct {
@@ -48,8 +49,36 @@ func applyPlatformWindow(ev app.ViewEvent) {
 	platformWindowOnce.Do(func() {
 		hwnd := syscall.Handle(winEvent.HWND)
 		placeBottomRight(hwnd)
-		applyRoundedRegion(hwnd)
+		go regionWorker(hwnd)
+		refreshRoundedRegion()
 	})
+}
+
+// refreshRoundedRegion 只发信号，由 regionWorker 异步更新窗口区域：Windows
+// 不会随窗口缩放自动调整 SetWindowRgn 设置的区域。
+func refreshRoundedRegion() {
+	select {
+	case regionUpdates <- struct{}{}:
+	default:
+	}
+}
+
+func regionWorker(hwnd syscall.Handle) {
+	var lastWidth, lastHeight int32
+	for range regionUpdates {
+		rect, ok := windowRect(hwnd)
+		if !ok {
+			continue
+		}
+		width := rect.Right - rect.Left
+		height := rect.Bottom - rect.Top
+		if width <= 0 || height <= 0 || (width == lastWidth && height == lastHeight) {
+			continue
+		}
+		if applyRoundedRegion(hwnd, width, height) {
+			lastWidth, lastHeight = width, height
+		}
+	}
 }
 
 func placeBottomRight(hwnd syscall.Handle) {
@@ -87,17 +116,7 @@ func placeBottomRight(hwnd syscall.Handle) {
 	)
 }
 
-func applyRoundedRegion(hwnd syscall.Handle) {
-	rect, ok := windowRect(hwnd)
-	if !ok {
-		return
-	}
-	width := rect.Right - rect.Left
-	height := rect.Bottom - rect.Top
-	if width <= 0 || height <= 0 {
-		return
-	}
-
+func applyRoundedRegion(hwnd syscall.Handle, width, height int32) bool {
 	radius := windowCornerRadiusPx(hwnd)
 	rgn, _, _ := procCreateRoundRectRgn.Call(
 		0,
@@ -108,13 +127,15 @@ func applyRoundedRegion(hwnd syscall.Handle) {
 		uintptr(radius*2),
 	)
 	if rgn == 0 {
-		return
+		return false
 	}
 
 	ret, _, _ := procSetWindowRgn.Call(uintptr(hwnd), rgn, 1)
 	if ret == 0 {
 		procDeleteObject.Call(rgn)
+		return false
 	}
+	return true
 }
 
 func windowCornerRadiusPx(hwnd syscall.Handle) int32 {

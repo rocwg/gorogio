@@ -24,6 +24,8 @@ import (
 const (
 	windowWidth     = unit.Dp(150)
 	windowHeight    = unit.Dp(140)
+	maxWindowWidth  = unit.Dp(600)
+	maxWindowHeight = unit.Dp(480)
 	contentMargin   = unit.Dp(10)
 	progressHeight  = unit.Dp(20)
 	refreshInterval = time.Second
@@ -53,7 +55,7 @@ func main() {
 			app.Title("实时股票价格"),
 			app.Size(windowWidth, windowHeight),
 			app.MinSize(windowWidth, windowHeight),
-			app.MaxSize(windowWidth, windowHeight),
+			app.MaxSize(maxWindowWidth, maxWindowHeight),
 			app.Decorated(false),
 			app.TopMost(true),
 		)
@@ -68,6 +70,7 @@ func main() {
 func run(w *app.Window, symbols []string) error {
 	widget := newStockWidget(w, symbols)
 	var ops op.Ops
+	var lastSize image.Point
 	for {
 		switch e := w.Event().(type) {
 		case app.DestroyEvent:
@@ -77,6 +80,10 @@ func run(w *app.Window, symbols []string) error {
 				go applyPlatformWindow(e)
 			}
 		case app.FrameEvent:
+			if e.Size != lastSize {
+				lastSize = e.Size
+				refreshRoundedRegion()
+			}
 			now := time.Now()
 			widget.update(now)
 			gtx := app.NewContext(&ops, e)
