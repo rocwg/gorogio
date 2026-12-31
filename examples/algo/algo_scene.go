@@ -39,8 +39,9 @@ type AlgoScene struct {
 	values  []int
 	sorted  []bool
 
-	last    Step
-	hasLast bool
+	last     Step
+	hasLast  bool
+	swapAnim *swapAnimation
 
 	player *Player
 	now    time.Time
@@ -108,17 +109,26 @@ func (s *AlgoScene) Update(
 		start := s.player.Cursor() - advanced
 		steps := s.player.Steps()
 		for i := start; i < start+advanced; i++ {
-			s.applyStep(steps[i])
+			s.applyStep(steps[i], gtx.Now)
 		}
 	}
+
+	if s.swapAnim != nil &&
+		gtx.Now.Sub(s.swapAnim.start) >= s.swapAnim.duration {
+		s.swapAnim = nil
+	}
+
 	if wake {
 		gtx.Execute(op.InvalidateCmd{At: next})
+	}
+	if s.swapAnim != nil {
+		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(animationFrameGap)})
 	}
 }
 
 func (s *AlgoScene) manualStep() {
 	if step, ok := s.player.Step(); ok {
-		s.applyStep(step)
+		s.applyStep(step, s.now)
 	}
 }
 
@@ -128,15 +138,23 @@ func (s *AlgoScene) reset() {
 	clear(s.sorted)
 	s.last = Step{}
 	s.hasLast = false
+	s.swapAnim = nil
 }
 
-func (s *AlgoScene) applyStep(step Step) {
+func (s *AlgoScene) applyStep(step Step, now time.Time) {
 	s.last = step
 	s.hasLast = true
+	s.swapAnim = nil
 
 	switch step.Kind {
 	case Swap:
 		s.values[step.I], s.values[step.J] = s.values[step.J], s.values[step.I]
+		s.swapAnim = &swapAnimation{
+			start:    now,
+			duration: swapDurationAtSpeed(s.player.Speed()),
+			i:        step.I,
+			j:        step.J,
+		}
 	case MarkSorted:
 		s.sorted[step.I] = true
 	}
@@ -232,10 +250,12 @@ func (s *AlgoScene) Element(
 					func(gtx layout.Context) layout.Dimensions {
 						return drawBars(
 							gtx,
+							th,
 							s.values,
 							s.sorted,
 							s.last,
 							s.hasLast,
+							s.swapAnim,
 						)
 					},
 				),

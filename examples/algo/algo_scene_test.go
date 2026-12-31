@@ -112,12 +112,75 @@ func TestAlgoSceneAutoPlay(t *testing.T) {
 	}
 }
 
+func TestAlgoSceneSwapAnimation(t *testing.T) {
+	s := newAlgoSceneWithValues([]int{2, 1})
+	t0 := time.Unix(100, 0)
+	s.now = t0
+
+	s.manualStep() // Compare
+	s.manualStep() // Swap
+	if s.swapAnim == nil {
+		t.Fatal("swap step should start animation")
+	}
+	if s.swapAnim.duration != baseSwapDuration {
+		t.Fatalf("animation duration = %v, want %v", s.swapAnim.duration, baseSwapDuration)
+	}
+	if !slices.Equal(s.values, []int{1, 2}) {
+		t.Fatalf("model values should be swapped immediately, got %v", s.values)
+	}
+
+	th := style.NewTheme()
+	mid := t0.Add(baseSwapDuration / 2)
+	if dims := s.Element(th)(testGtxAt(mid)); dims.Size.X <= 0 || dims.Size.Y <= 0 {
+		t.Fatalf("mid-animation render size = %v, want positive", dims.Size)
+	}
+
+	s.Update(testGtxAt(mid))
+	if s.swapAnim == nil {
+		t.Fatal("animation ended before duration")
+	}
+
+	s.Update(testGtxAt(t0.Add(baseSwapDuration)))
+	if s.swapAnim != nil {
+		t.Fatal("animation should end after duration")
+	}
+
+	fast := newAlgoSceneWithValues([]int{2, 1})
+	fast.player.SetSpeed(t0, 2)
+	fast.now = t0
+	fast.manualStep()
+	fast.manualStep()
+	if fast.swapAnim == nil {
+		t.Fatal("2x swap should start animation")
+	}
+	if fast.swapAnim.duration != baseSwapDuration/2 {
+		t.Fatalf("2x animation duration = %v, want %v", fast.swapAnim.duration, baseSwapDuration/2)
+	}
+}
+
+func TestAlgoSceneNonSwapStepCancelsSwapAnimation(t *testing.T) {
+	s := newAlgoSceneWithValues([]int{2, 1})
+	s.manualStep() // Compare
+	s.manualStep() // Swap
+	if s.swapAnim == nil {
+		t.Fatal("swap step should start animation")
+	}
+
+	s.manualStep() // MarkSorted
+	if s.swapAnim != nil {
+		t.Fatal("non-swap step should clear swap animation")
+	}
+}
+
 func TestAlgoSceneReset(t *testing.T) {
 	s := newAlgoSceneWithValues([]int{3, 1, 2})
 	s.manualStep()
 	s.manualStep()
 	if !slices.Equal(s.values, []int{1, 3, 2}) {
 		t.Fatalf("values before reset = %v, want [1 3 2]", s.values)
+	}
+	if s.swapAnim == nil {
+		t.Fatal("expected swap animation before reset")
 	}
 
 	t0 := time.Unix(100, 0)
@@ -134,6 +197,9 @@ func TestAlgoSceneReset(t *testing.T) {
 	}
 	if s.player.Cursor() != 0 || s.player.Playing() {
 		t.Fatalf("player after reset: cursor=%d playing=%v", s.player.Cursor(), s.player.Playing())
+	}
+	if s.swapAnim != nil {
+		t.Fatal("reset should clear swap animation")
 	}
 	want := fmt.Sprintf("共 %d 步 · 速度 1x，点击「播放/暂停」或「单步」开始", s.player.Total())
 	if got := s.statusText(); got != want {
