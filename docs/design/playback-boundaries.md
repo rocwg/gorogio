@@ -6,6 +6,8 @@
 
 连续模拟与事件驱动状态机不接入 `playback.Player`：`examples/spring` 使用独立时钟与固定步长积分；`examples/elevator` 由楼层呼叫与开关门事件驱动状态转移，按帧推进移动与门行程，没有固定步骤序列或时间轴。两者共用 `examples/internal/scene` 的有界帧时钟与适配视口，仅使用 `playback.SpeedText` 格式化倍速展示。
 
+第四种「桌面挂件」形态（`examples/stockwidget`）既不使用 `playback.Player`，也不接入 `application`/`scene`，由独立事件循环与 `windowPlatform` 封装平台窗口能力，详见 [桌面挂件适用边界](desktop-widget-boundaries.md)。
+
 ## 对照
 
 | 维度 | 回放式场景（algo/maze/dijkstra/life） | 连续模拟（spring） | 状态机（elevator） |
