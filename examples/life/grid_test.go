@@ -14,13 +14,22 @@ import (
 	"github.com/rocwg/gorogio/style"
 )
 
+func fitLifeTestViewport(gtx layout.Context, cols, rows int) (canvas.GridViewport, bool) {
+	return canvas.FitGrid(
+		image.Rectangle{Max: gtx.Constraints.Max},
+		cols,
+		rows,
+		gtx.Dp(lifeGapDp),
+	)
+}
+
 func TestFitLifeViewportCenteredAndScaled(t *testing.T) {
 	gtx := layout.Context{
 		Constraints: layout.Exact(image.Pt(800, 600)),
 		Metric:      unit.Metric{PxPerDp: 1, PxPerSp: 1},
 		Ops:         new(op.Ops),
 	}
-	vp, ok := fitLifeViewport(gtx, lifeCols, lifeRows)
+	vp, ok := fitLifeTestViewport(gtx, lifeCols, lifeRows)
 	if !ok {
 		t.Fatal("viewport should be valid")
 	}
@@ -41,13 +50,13 @@ func TestFitLifeViewportCenteredAndScaled(t *testing.T) {
 		t.Fatalf("grid not centered: %v", vp.Bounds)
 	}
 
-	if _, ok := fitLifeViewport(layout.Context{}, lifeCols, lifeRows); ok {
+	if _, ok := fitLifeTestViewport(layout.Context{}, lifeCols, lifeRows); ok {
 		t.Fatal("zero canvas should be invalid")
 	}
-	if _, ok := fitLifeViewport(gtx, 0, lifeRows); ok {
+	if _, ok := fitLifeTestViewport(gtx, 0, lifeRows); ok {
 		t.Fatal("zero cols should be invalid")
 	}
-	if _, ok := fitLifeViewport(gtx, lifeCols, 0); ok {
+	if _, ok := fitLifeTestViewport(gtx, lifeCols, 0); ok {
 		t.Fatal("zero rows should be invalid")
 	}
 	tiny := layout.Context{
@@ -55,7 +64,7 @@ func TestFitLifeViewportCenteredAndScaled(t *testing.T) {
 		Metric:      unit.Metric{PxPerDp: 1, PxPerSp: 1},
 		Ops:         new(op.Ops),
 	}
-	if _, ok := fitLifeViewport(tiny, lifeCols, lifeRows); ok {
+	if _, ok := fitLifeTestViewport(tiny, lifeCols, lifeRows); ok {
 		t.Fatal("tiny canvas should be invalid")
 	}
 
@@ -64,7 +73,7 @@ func TestFitLifeViewportCenteredAndScaled(t *testing.T) {
 		Metric:      unit.Metric{PxPerDp: 2, PxPerSp: 2},
 		Ops:         new(op.Ops),
 	}
-	scaled, ok := fitLifeViewport(scaledGtx, lifeCols, lifeRows)
+	scaled, ok := fitLifeTestViewport(scaledGtx, lifeCols, lifeRows)
 	if !ok || scaled.CellSize <= vp.CellSize {
 		t.Fatalf("scaled viewport = %+v, want larger cell than %d", scaled, vp.CellSize)
 	}
@@ -84,7 +93,7 @@ func TestLifeViewportHitTestAndGaps(t *testing.T) {
 			Metric:      unit.Metric{PxPerDp: tc.scale, PxPerSp: tc.scale},
 			Ops:         new(op.Ops),
 		}
-		vp, ok := fitLifeViewport(gtx, lifeCols, lifeRows)
+		vp, ok := fitLifeTestViewport(gtx, lifeCols, lifeRows)
 		if !ok {
 			t.Fatalf("size %v scale %v: viewport invalid", tc.size, tc.scale)
 		}
@@ -100,17 +109,17 @@ func TestLifeViewportHitTestAndGaps(t *testing.T) {
 		rect := vp.CellRect(2, 3)
 		if vp.Gap > 0 {
 			gapPoint := image.Pt(rect.Max.X, (rect.Min.Y+rect.Max.Y)/2)
-			if got := vp.HitTest(gapPoint); got != noCell {
-				t.Fatalf("size %v scale %v: gap point hit = %d, want noCell", tc.size, tc.scale, got)
+			if got := vp.HitTest(gapPoint); got != canvas.NoCell {
+				t.Fatalf("size %v scale %v: gap point hit = %d, want NoCell", tc.size, tc.scale, got)
 			}
 		}
-		if got := vp.HitTest(image.Pt(0, 0)); got != noCell {
-			t.Fatalf("size %v scale %v: outside canvas hit = %d, want noCell", tc.size, tc.scale, got)
+		if got := vp.HitTest(image.Pt(0, 0)); got != canvas.NoCell {
+			t.Fatalf("size %v scale %v: outside canvas hit = %d, want NoCell", tc.size, tc.scale, got)
 		}
 	}
 
-	if got := (lifeViewport{}).HitTest(image.Pt(0, 0)); got != noCell {
-		t.Fatalf("invalid viewport hit = %d, want noCell", got)
+	if got := (canvas.GridViewport{}).HitTest(image.Pt(0, 0)); got != canvas.NoCell {
+		t.Fatalf("invalid viewport hit = %d, want NoCell", got)
 	}
 }
 

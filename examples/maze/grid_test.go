@@ -39,13 +39,22 @@ func TestDefaultMazeLayout(t *testing.T) {
 	}
 }
 
+func fitMazeTestViewport(gtx layout.Context, cols, rows int) (canvas.GridViewport, bool) {
+	return canvas.FitGrid(
+		image.Rectangle{Max: gtx.Constraints.Max},
+		cols,
+		rows,
+		gtx.Dp(mazeGapDp),
+	)
+}
+
 func TestFitGridViewportCenteredAndSquare(t *testing.T) {
 	gtx := layout.Context{
 		Constraints: layout.Exact(image.Pt(800, 600)),
 		Metric:      unit.Metric{PxPerDp: 1, PxPerSp: 1},
 		Ops:         new(op.Ops),
 	}
-	vp, ok := fitGridViewport(gtx, mazeCols, mazeRows)
+	vp, ok := fitMazeTestViewport(gtx, mazeCols, mazeRows)
 	if !ok {
 		t.Fatal("viewport should be valid")
 	}
@@ -67,11 +76,11 @@ func TestFitGridViewportCenteredAndSquare(t *testing.T) {
 		t.Fatalf("bounds %v exceed canvas", vp.Bounds)
 	}
 
-	if _, ok := fitGridViewport(layout.Context{}, mazeCols, mazeRows); ok {
+	if _, ok := fitMazeTestViewport(layout.Context{}, mazeCols, mazeRows); ok {
 		t.Fatal("zero size viewport should be invalid")
 	}
 	gtx.Constraints = layout.Exact(image.Pt(10, 10))
-	if _, ok := fitGridViewport(gtx, mazeCols, mazeRows); ok {
+	if _, ok := fitMazeTestViewport(gtx, mazeCols, mazeRows); ok {
 		t.Fatal("tiny canvas should be invalid for 15x10 grid")
 	}
 }
@@ -90,7 +99,7 @@ func TestGridViewportHitTest(t *testing.T) {
 			Metric:      unit.Metric{PxPerDp: tc.scale, PxPerSp: tc.scale},
 			Ops:         new(op.Ops),
 		}
-		vp, ok := fitGridViewport(gtx, mazeCols, mazeRows)
+		vp, ok := fitMazeTestViewport(gtx, mazeCols, mazeRows)
 		if !ok {
 			t.Fatalf("size %v scale %v: viewport invalid", tc.size, tc.scale)
 		}
@@ -103,15 +112,15 @@ func TestGridViewportHitTest(t *testing.T) {
 			}
 		}
 
-		if got := vp.HitTest(image.Pt(0, 0)); got != noCell {
-			t.Fatalf("size %v scale %v: hit outside grid = %d, want noCell", tc.size, tc.scale, got)
+		if got := vp.HitTest(image.Pt(0, 0)); got != canvas.NoCell {
+			t.Fatalf("size %v scale %v: hit outside grid = %d, want NoCell", tc.size, tc.scale, got)
 		}
 
 		if vp.Gap > 0 {
 			rect := vp.CellRect(1, 1)
 			gapPoint := image.Pt(rect.Max.X, (rect.Min.Y+rect.Max.Y)/2)
-			if got := vp.HitTest(gapPoint); got != noCell {
-				t.Fatalf("size %v scale %v: hit gap = %d, want noCell", tc.size, tc.scale, got)
+			if got := vp.HitTest(gapPoint); got != canvas.NoCell {
+				t.Fatalf("size %v scale %v: hit gap = %d, want NoCell", tc.size, tc.scale, got)
 			}
 		}
 	}
@@ -125,7 +134,7 @@ func TestCellColorAtPriority(t *testing.T) {
 		path:     make([]bool, 10),
 		start:    0,
 		end:      1,
-		hovered:  noCell,
+		hovered:  canvas.NoCell,
 	}
 	view.walls[4] = true
 	view.visited[4] = true

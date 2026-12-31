@@ -1,5 +1,7 @@
 package main
 
+import "github.com/rocwg/gorogio/application"
+
 func main() {
-	Run()
+	application.Run("Gio: User form", NewFormScreen())
 }

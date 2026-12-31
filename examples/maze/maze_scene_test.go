@@ -17,6 +17,7 @@ import (
 	"gioui.org/op/clip"
 	"gioui.org/unit"
 
+	"github.com/rocwg/gorogio/canvas"
 	"github.com/rocwg/gorogio/style"
 )
 
@@ -34,7 +35,7 @@ func cellCenter(t *testing.T, s *MazeScene, index int) f32.Point {
 	if !s.viewportValid {
 		t.Fatal("viewport not initialized; render scene first")
 	}
-	if !s.viewport.validCell(index) {
+	if !s.viewport.ValidCell(index) {
 		t.Fatalf("cell index %d out of range", index)
 	}
 	r := s.viewport.CellRectAt(index)
@@ -713,8 +714,8 @@ func TestMazeSceneCanvasInputViaRouter(t *testing.T) {
 
 	r.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: f32.Pt(900, 900)})
 	s.handleCanvasInput(gtx)
-	if s.hovered != noCell {
-		t.Fatalf("hovered after routed Leave = %d, want noCell", s.hovered)
+	if s.hovered != canvas.NoCell {
+		t.Fatalf("hovered after routed Leave = %d, want NoCell", s.hovered)
 	}
 }
 
@@ -732,7 +733,7 @@ func TestMazeSceneHitTestAfterResizeAndDPI(t *testing.T) {
 		{size: image.Pt(1600, 1200), scale: 2},
 	}
 
-	var prev gridViewport
+	var prev canvas.GridViewport
 	for i, tc := range cases {
 		gtx := layout.Context{
 			Constraints: layout.Exact(tc.size),
@@ -762,8 +763,8 @@ func TestMazeSceneHitTestAfterResizeAndDPI(t *testing.T) {
 				)
 			}
 		}
-		if got := s.hitTestCell(f32.Pt(0, 0)); got != noCell {
-			t.Fatalf("case %d: hit outside grid = %d, want noCell", i, got)
+		if got := s.hitTestCell(f32.Pt(0, 0)); got != canvas.NoCell {
+			t.Fatalf("case %d: hit outside grid = %d, want NoCell", i, got)
 		}
 	}
 }

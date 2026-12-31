@@ -16,6 +16,22 @@ func makeSteps(n int) []int {
 	return steps
 }
 
+func TestSpeedText(t *testing.T) {
+	for _, tc := range []struct {
+		speed float64
+		want  string
+	}{
+		{speed: 1, want: "1x"},
+		{speed: 2, want: "2x"},
+		{speed: 1.5, want: "1.5x"},
+		{speed: 0.25, want: "0.25x"},
+	} {
+		if got := SpeedText(tc.speed); got != tc.want {
+			t.Fatalf("SpeedText(%v) = %q, want %q", tc.speed, got, tc.want)
+		}
+	}
+}
+
 func TestPlayerPlaysAndStopsAtDone(t *testing.T) {
 	p := NewPlayer(makeSteps(3), baseStepInterval)
 	t0 := time.Unix(1_700_000_000, 0)

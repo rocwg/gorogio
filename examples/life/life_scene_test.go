@@ -18,6 +18,7 @@ import (
 	"gioui.org/op/clip"
 	"gioui.org/unit"
 
+	"github.com/rocwg/gorogio/canvas"
 	"github.com/rocwg/gorogio/style"
 )
 
@@ -35,7 +36,7 @@ func lifeCellCenter(t *testing.T, s *LifeScene, index int) f32.Point {
 	if !s.viewportValid {
 		t.Fatal("viewport not initialized; render scene first")
 	}
-	if !s.viewport.validCell(index) {
+	if !s.viewport.ValidCell(index) {
 		t.Fatalf("cell index %d out of range", index)
 	}
 	rect := s.viewport.CellRectAt(index)
@@ -749,16 +750,16 @@ func TestLifeSceneCanvasInputViaRouter(t *testing.T) {
 
 	r.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: f32.Pt(900, 900)})
 	s.handleCanvasInput(gtx)
-	if s.hovered != noCell {
-		t.Fatalf("hovered after routed Leave = %d, want noCell", s.hovered)
+	if s.hovered != canvas.NoCell {
+		t.Fatalf("hovered after routed Leave = %d, want NoCell", s.hovered)
 	}
 }
 
 func TestLifeSceneHitTestAfterResizeAndDPI(t *testing.T) {
 	th := style.NewTheme()
 	s := NewLifeScene()
-	if got := s.hitTestCell(f32.Pt(0, 0)); got != noCell {
-		t.Fatalf("hitTest before render = %d, want noCell", got)
+	if got := s.hitTestCell(f32.Pt(0, 0)); got != canvas.NoCell {
+		t.Fatalf("hitTest before render = %d, want NoCell", got)
 	}
 
 	cases := []struct {
@@ -771,7 +772,7 @@ func TestLifeSceneHitTestAfterResizeAndDPI(t *testing.T) {
 		{size: image.Pt(1600, 1200), scale: 2},
 	}
 
-	var prev lifeViewport
+	var prev canvas.GridViewport
 	for i, tc := range cases {
 		gtx := layout.Context{
 			Constraints: layout.Exact(tc.size),
@@ -801,8 +802,8 @@ func TestLifeSceneHitTestAfterResizeAndDPI(t *testing.T) {
 				)
 			}
 		}
-		if got := s.hitTestCell(f32.Pt(-10, -10)); got != noCell {
-			t.Fatalf("case %d: hit outside grid = %d, want noCell", i, got)
+		if got := s.hitTestCell(f32.Pt(-10, -10)); got != canvas.NoCell {
+			t.Fatalf("case %d: hit outside grid = %d, want NoCell", i, got)
 		}
 	}
 }

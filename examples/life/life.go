@@ -4,7 +4,6 @@ const (
 	lifeCols        = 44
 	lifeRows        = 28
 	lifeGenerations = 40
-	noCell          = -1
 )
 
 // LifeStep 描述一代生命游戏的演化结果。

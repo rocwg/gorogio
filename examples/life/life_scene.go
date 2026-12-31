@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"image"
 	"math"
-	"strconv"
 	"strings"
 	"time"
 
@@ -37,7 +36,7 @@ type LifeScene struct {
 
 	hovered int
 
-	viewport      lifeViewport
+	viewport      canvas.GridViewport
 	viewportValid bool
 
 	camera canvas.CameraController
@@ -64,15 +63,15 @@ func newLifeSceneWith(initial []bool) *LifeScene {
 
 	scene := &LifeScene{
 		board:   board,
-		hovered: noCell,
+		hovered: canvas.NoCell,
 		camera:  canvas.NewCameraController(),
 		player:  playback.NewPlayer(LifeSteps(board), baseStepInterval),
 	}
 
-	scene.clearButton = newToolbarButton("清空").OnClick(scene.clearBoard)
-	scene.sampleButton = newToolbarButton("示例").OnClick(scene.loadSample)
-	scene.themeButton = newToolbarButton("深色").OnClick(scene.toggleTheme)
-	scene.zoomButton = newToolbarButton("缩放 100%").OnClick(scene.camera.Reset)
+	scene.clearButton = component.NewToolbarButton("清空").OnClick(scene.clearBoard)
+	scene.sampleButton = component.NewToolbarButton("示例").OnClick(scene.loadSample)
+	scene.themeButton = component.NewToolbarButton("深色").OnClick(scene.toggleTheme)
+	scene.zoomButton = component.NewToolbarButton("缩放 100%").OnClick(scene.camera.Reset)
 	scene.playbackBar = component.NewPlaybackBar(scene.player).
 		OnPrev(scene.stepBack).
 		OnStep(scene.manualStep).
@@ -194,12 +193,6 @@ func (s *LifeScene) toggleTheme() {
 	}
 }
 
-func newToolbarButton(text string) *component.Button {
-	return component.NewButton(text).
-		SetVariant(component.ButtonSecondary).
-		SetCompact(true)
-}
-
 func (s *LifeScene) handleCanvasInput(gtx layout.Context) {
 	s.camera.Update(gtx, s.handleCameraEvent)
 }
@@ -209,7 +202,7 @@ func (s *LifeScene) handleCameraEvent(event canvas.CameraEvent) {
 	case canvas.CameraHover:
 		s.hovered = s.hitTestCell(event.Position)
 	case canvas.CameraLeave:
-		s.hovered = noCell
+		s.hovered = canvas.NoCell
 	case canvas.CameraClick:
 		s.editCell(s.hitTestCell(event.Position))
 	}
@@ -223,7 +216,7 @@ func (s *LifeScene) handlePointerEvent(pe pointer.Event) {
 
 func (s *LifeScene) hitTestCell(pos f32.Point) int {
 	if !s.viewportValid {
-		return noCell
+		return canvas.NoCell
 	}
 	world := s.camera.ScreenToWorld(pos)
 	return s.viewport.HitTest(world.Round())
@@ -264,7 +257,7 @@ func (s *LifeScene) statusText() string {
 		)
 	}
 
-	speed := speedText(s.player.Speed())
+	speed := playback.SpeedText(s.player.Speed())
 	if !s.state.hasLast {
 		return fmt.Sprintf(
 			"共 %d 代 · 速度 %s，点击「播放」或「单步」开始",
@@ -293,10 +286,6 @@ func (s *LifeScene) statusText() string {
 		s.player.Total(),
 		speed,
 	)
-}
-
-func speedText(speed float64) string {
-	return strconv.FormatFloat(speed, 'f', -1, 64) + "x"
 }
 
 func (s *LifeScene) inspectText() string {
@@ -420,7 +409,12 @@ func (s *LifeScene) Element(th *style.Theme) layout.Widget {
 					1,
 					func(gtx layout.Context) layout.Dimensions {
 						size := gtx.Constraints.Max
-						s.viewport, s.viewportValid = fitLifeViewport(gtx, lifeCols, lifeRows)
+						s.viewport, s.viewportValid = canvas.FitGrid(
+							image.Rectangle{Max: size},
+							lifeCols,
+							lifeRows,
+							gtx.Dp(lifeGapDp),
+						)
 						if size.X > 0 && size.Y > 0 {
 							bounds := image.Rectangle{Max: size}
 							s.camera.SetBounds(bounds, bounds)

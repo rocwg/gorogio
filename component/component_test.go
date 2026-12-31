@@ -21,6 +21,21 @@ func testGtx() layout.Context {
 	}
 }
 
+func TestNewToolbarButton(t *testing.T) {
+	b := NewToolbarButton("单步")
+	if b.Text() != "单步" || b.Variant() != ButtonSecondary || !b.Compact() {
+		t.Fatalf(
+			"toolbar button: text=%q variant=%v compact=%v",
+			b.Text(),
+			b.Variant(),
+			b.Compact(),
+		)
+	}
+	if b.Disabled() || b.Active() {
+		t.Fatalf("toolbar button defaults: disabled=%v active=%v", b.Disabled(), b.Active())
+	}
+}
+
 func TestButtonOnClick(t *testing.T) {
 	b := NewButton("+")
 	clicks := 0

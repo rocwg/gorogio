@@ -1,7 +1,10 @@
 // Package playback 提供与 UI 无关的步骤序列回放控制。
 package playback
 
-import "time"
+import (
+	"strconv"
+	"time"
+)
 
 // Player 按固定基础间隔回放任意步骤序列的状态机。
 //
@@ -15,6 +18,11 @@ type Player[T any] struct {
 
 	// next 是下一次应执行步骤的时刻，仅 playing 时有效。
 	next time.Time
+}
+
+// SpeedText 格式化播放速度用于界面展示。
+func SpeedText(speed float64) string {
+	return strconv.FormatFloat(speed, 'f', -1, 64) + "x"
 }
 
 // NewPlayer 创建暂停在起点的回放控制器。

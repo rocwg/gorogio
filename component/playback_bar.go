@@ -2,7 +2,6 @@ package component
 
 import (
 	"math"
-	"strconv"
 	"time"
 
 	"gioui.org/layout"
@@ -49,22 +48,22 @@ func NewPlaybackBar[T any](player *playback.Player[T]) *PlaybackBar[T] {
 		OnClick(func() {
 			b.player.Toggle(b.now)
 		})
-	b.prevButton = newToolbarButton("上一步").OnClick(func() {
+	b.prevButton = NewToolbarButton("上一步").OnClick(func() {
 		if b.onPrev != nil {
 			b.onPrev()
 		}
 	})
-	b.stepButton = newToolbarButton("单步").OnClick(func() {
+	b.stepButton = NewToolbarButton("单步").OnClick(func() {
 		if b.onStep != nil {
 			b.onStep()
 		}
 	})
-	b.resetButton = newToolbarButton("重置").OnClick(func() {
+	b.resetButton = NewToolbarButton("重置").OnClick(func() {
 		if b.onReset != nil {
 			b.onReset()
 		}
 	})
-	b.speedButton = newToolbarButton("速度").OnClick(func() {
+	b.speedButton = NewToolbarButton("速度").OnClick(func() {
 		b.CycleSpeed(b.now)
 	})
 	b.timeline = NewSlider(0, float64(player.Total()))
@@ -76,12 +75,6 @@ func NewPlaybackBar[T any](player *playback.Player[T]) *PlaybackBar[T] {
 
 	b.Sync()
 	return b
-}
-
-func newToolbarButton(text string) *Button {
-	return NewButton(text).
-		SetVariant(ButtonSecondary).
-		SetCompact(true)
 }
 
 // OnPrev 注册上一步回调。
@@ -169,7 +162,7 @@ func (b *PlaybackBar[T]) Sync() {
 	b.stepButton.SetDisabled(b.player.Done())
 	b.resetButton.SetDisabled(b.player.Cursor() == 0 && !b.player.Playing())
 	b.speedButton.
-		SetText("速度 " + playbackSpeedText(b.player.Speed())).
+		SetText("速度 " + playback.SpeedText(b.player.Speed())).
 		SetActive(true)
 	b.timeline.SetRange(0, float64(b.player.Total()))
 	b.timeline.SetValue(float64(b.player.Cursor()))
@@ -228,8 +221,4 @@ func (b *PlaybackBar[T]) SpeedElement(th *style.Theme) layout.Widget {
 // TimelineElement 构建时间线滑块。
 func (b *PlaybackBar[T]) TimelineElement(th *style.Theme) layout.Widget {
 	return b.timeline.Element(th)
-}
-
-func playbackSpeedText(speed float64) string {
-	return strconv.FormatFloat(speed, 'f', -1, 64) + "x"
 }

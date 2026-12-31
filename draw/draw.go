@@ -18,6 +18,22 @@ func FillRect(ops *op.Ops, r image.Rectangle, col color.NRGBA) {
 	paint.Fill(ops, col)
 }
 
+// StrokeRect 绘制矩形边框；线宽超过矩形一半时退化为实心矩形。
+func StrokeRect(ops *op.Ops, r image.Rectangle, thickness int, col color.NRGBA) {
+	if thickness <= 0 || r.Dx() <= 0 || r.Dy() <= 0 {
+		return
+	}
+	if thickness*2 >= r.Dx() || thickness*2 >= r.Dy() {
+		FillRect(ops, r, col)
+		return
+	}
+
+	FillRect(ops, image.Rect(r.Min.X, r.Min.Y, r.Max.X, r.Min.Y+thickness), col)
+	FillRect(ops, image.Rect(r.Min.X, r.Max.Y-thickness, r.Max.X, r.Max.Y), col)
+	FillRect(ops, image.Rect(r.Min.X, r.Min.Y+thickness, r.Min.X+thickness, r.Max.Y-thickness), col)
+	FillRect(ops, image.Rect(r.Max.X-thickness, r.Min.Y+thickness, r.Max.X, r.Max.Y-thickness), col)
+}
+
 // StrokeLine 绘制一条带线宽的线段。
 func StrokeLine(ops *op.Ops, from, to f32.Point, width float32, col color.NRGBA) {
 	if width <= 0 || from == to {

@@ -94,14 +94,14 @@ func newDijkstraSceneWith(g weightedGraph, source, target int) *DijkstraScene {
 		),
 	}
 
-	scene.sourceButton = newToolbarButton("起点").OnClick(func() {
+	scene.sourceButton = component.NewToolbarButton("起点").OnClick(func() {
 		scene.setEditMode(editSource)
 	})
-	scene.targetButton = newToolbarButton("终点").OnClick(func() {
+	scene.targetButton = component.NewToolbarButton("终点").OnClick(func() {
 		scene.setEditMode(editTarget)
 	})
-	scene.themeButton = newToolbarButton("深色").OnClick(scene.toggleTheme)
-	scene.zoomButton = newToolbarButton("缩放 100%").OnClick(scene.camera.Reset)
+	scene.themeButton = component.NewToolbarButton("深色").OnClick(scene.toggleTheme)
+	scene.zoomButton = component.NewToolbarButton("缩放 100%").OnClick(scene.camera.Reset)
 	scene.playbackBar = component.NewPlaybackBar(scene.player).
 		OnPrev(scene.stepBack).
 		OnStep(scene.manualStep).
@@ -191,12 +191,6 @@ func (s *DijkstraScene) toggleTheme() {
 	if s.theme != nil {
 		s.theme.TogglePalette()
 	}
-}
-
-func newToolbarButton(text string) *component.Button {
-	return component.NewButton(text).
-		SetVariant(component.ButtonSecondary).
-		SetCompact(true)
 }
 
 func (s *DijkstraScene) reset() {
@@ -334,7 +328,7 @@ func (s *DijkstraScene) statusText() string {
 		return "目标不可达"
 	}
 
-	speed := speedText(s.player.Speed())
+	speed := playback.SpeedText(s.player.Speed())
 	if !s.state.hasLast {
 		return fmt.Sprintf(
 			"共 %d 步 · 速度 %s，点击「播放」或「单步」开始",
@@ -416,10 +410,6 @@ func (s *DijkstraScene) statusText() string {
 		s.player.Total(),
 		speed,
 	)
-}
-
-func speedText(speed float64) string {
-	return strconv.FormatFloat(speed, 'f', -1, 64) + "x"
 }
 
 func (s *DijkstraScene) inspectText() string {

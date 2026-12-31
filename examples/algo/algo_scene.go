@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"image"
 	"math"
-	"strconv"
 	"strings"
 	"time"
 
@@ -93,11 +92,11 @@ func newAlgoSceneWithValues(values []int) *AlgoScene {
 		player:   playback.NewPlayer(algorithmChoices[0].steps(initial), baseStepInterval),
 	}
 
-	scene.newDataButton = newToolbarButton("新数据").OnClick(scene.newData)
-	scene.sizeButton = newToolbarButton("规模").OnClick(scene.toggleSize)
-	scene.algorithmButton = newToolbarButton("算法").OnClick(scene.toggleAlgorithm)
-	scene.themeButton = newToolbarButton("深色").OnClick(scene.toggleTheme)
-	scene.zoomButton = newToolbarButton("缩放 100%").OnClick(scene.camera.Reset)
+	scene.newDataButton = component.NewToolbarButton("新数据").OnClick(scene.newData)
+	scene.sizeButton = component.NewToolbarButton("规模").OnClick(scene.toggleSize)
+	scene.algorithmButton = component.NewToolbarButton("算法").OnClick(scene.toggleAlgorithm)
+	scene.themeButton = component.NewToolbarButton("深色").OnClick(scene.toggleTheme)
+	scene.zoomButton = component.NewToolbarButton("缩放 100%").OnClick(scene.camera.Reset)
 	scene.playbackBar = component.NewPlaybackBar(scene.player).
 		OnPrev(scene.stepBack).
 		OnStep(scene.manualStep).
@@ -197,12 +196,6 @@ func (s *AlgoScene) toggleTheme() {
 	if s.theme != nil {
 		s.theme.TogglePalette()
 	}
-}
-
-func newToolbarButton(text string) *component.Button {
-	return component.NewButton(text).
-		SetVariant(component.ButtonSecondary).
-		SetCompact(true)
 }
 
 func (s *AlgoScene) reset() {
@@ -326,7 +319,7 @@ func (s *AlgoScene) statusText() string {
 		return "排序完成"
 	}
 
-	speed := speedText(s.player.Speed())
+	speed := playback.SpeedText(s.player.Speed())
 
 	if !s.hasLast {
 		return fmt.Sprintf(
@@ -361,10 +354,6 @@ func (s *AlgoScene) statusText() string {
 		s.player.Total(),
 		speed,
 	)
-}
-
-func speedText(speed float64) string {
-	return strconv.FormatFloat(speed, 'f', -1, 64) + "x"
 }
 
 func (s *AlgoScene) statsLabels() []string {

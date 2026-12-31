@@ -18,7 +18,6 @@ import (
 const (
 	mazeCols = 15
 	mazeRows = 10
-	noCell   = -1
 
 	mazeGapDp         = unit.Dp(2)
 	mazeHoverBorderDp = unit.Dp(2)
@@ -107,7 +106,7 @@ type mazeView struct {
 
 // defaultMaze 解析内置迷宫布局，返回墙体和起点、终点下标。
 func defaultMaze() (walls []bool, start, end int) {
-	start, end = noCell, noCell
+	start, end = canvas.NoCell, canvas.NoCell
 	walls = make([]bool, mazeCols*mazeRows)
 
 	for row, line := range initialMaze {
@@ -125,88 +124,6 @@ func defaultMaze() (walls []bool, start, end int) {
 	}
 
 	return walls, start, end
-}
-
-type gridViewport struct {
-	Bounds   image.Rectangle
-	CellSize int
-	Gap      int
-	Cols     int
-	Rows     int
-}
-
-func fitGridViewport(gtx layout.Context, cols, rows int) (gridViewport, bool) {
-	if cols <= 0 || rows <= 0 {
-		return gridViewport{}, false
-	}
-	size := gtx.Constraints.Max
-	if size.X <= 0 || size.Y <= 0 {
-		return gridViewport{}, false
-	}
-
-	gap := gtx.Dp(mazeGapDp)
-	cell := min(
-		(size.X-gap*(cols-1))/cols,
-		(size.Y-gap*(rows-1))/rows,
-	)
-	if cell < 1 {
-		gap = 0
-		cell = min(size.X/cols, size.Y/rows)
-	}
-	if cell < 1 {
-		return gridViewport{}, false
-	}
-
-	width := cell*cols + gap*(cols-1)
-	height := cell*rows + gap*(rows-1)
-	minX := (size.X - width) / 2
-	minY := (size.Y - height) / 2
-
-	return gridViewport{
-		Bounds:   image.Rect(minX, minY, minX+width, minY+height),
-		CellSize: cell,
-		Gap:      gap,
-		Cols:     cols,
-		Rows:     rows,
-	}, true
-}
-
-func (vp gridViewport) valid() bool {
-	return vp.Cols > 0 && vp.Rows > 0 && vp.CellSize > 0
-}
-
-func (vp gridViewport) validCell(index int) bool {
-	return index >= 0 && index < vp.Cols*vp.Rows
-}
-
-func (vp gridViewport) CellRect(col, row int) image.Rectangle {
-	x := vp.Bounds.Min.X + col*(vp.CellSize+vp.Gap)
-	y := vp.Bounds.Min.Y + row*(vp.CellSize+vp.Gap)
-	return image.Rect(x, y, x+vp.CellSize, y+vp.CellSize)
-}
-
-func (vp gridViewport) CellRectAt(index int) image.Rectangle {
-	return vp.CellRect(index%vp.Cols, index/vp.Cols)
-}
-
-func (vp gridViewport) HitTest(p image.Point) int {
-	if !vp.valid() || !p.In(vp.Bounds) {
-		return noCell
-	}
-
-	stride := vp.CellSize + vp.Gap
-	dx := p.X - vp.Bounds.Min.X
-	dy := p.Y - vp.Bounds.Min.Y
-	col := dx / stride
-	row := dy / stride
-	if col < 0 || col >= vp.Cols || row < 0 || row >= vp.Rows {
-		return noCell
-	}
-	if dx-col*stride >= vp.CellSize || dy-row*stride >= vp.CellSize {
-		return noCell
-	}
-
-	return row*vp.Cols + col
 }
 
 func cellColorAt(index int, view mazeView, pal mazePalette) color.NRGBA {
@@ -235,7 +152,12 @@ func drawMaze(
 	cam canvas.Camera,
 ) layout.Dimensions {
 	size := gtx.Constraints.Max
-	vp, ok := fitGridViewport(gtx, mazeCols, mazeRows)
+	vp, ok := canvas.FitGrid(
+		image.Rectangle{Max: size},
+		mazeCols,
+		mazeRows,
+		gtx.Dp(mazeGapDp),
+	)
 	if !ok {
 		return layout.Dimensions{Size: size}
 	}
@@ -248,8 +170,8 @@ func drawMaze(
 		}
 	}
 
-	if vp.validCell(view.hovered) {
-		drawFrame(
+	if vp.ValidCell(view.hovered) {
+		draw.StrokeRect(
 			gtx.Ops,
 			vp.CellRectAt(view.hovered),
 			gtx.Dp(mazeHoverBorderDp),
@@ -257,13 +179,13 @@ func drawMaze(
 		)
 	}
 
-	if view.pulse != nil && vp.validCell(view.pulse.index) {
+	if view.pulse != nil && vp.ValidCell(view.pulse.index) {
 		raw := anim.Progress(gtx.Now, view.pulse.start, view.pulse.duration)
 		if raw < 1 {
 			t := anim.EaseInOutCubic(raw)
 			thickness := int(math.Round(float64(gtx.Dp(mazePulseWidthDp)) * (1 - t)))
 			if thickness > 0 {
-				drawFrame(
+				draw.StrokeRect(
 					gtx.Ops,
 					vp.CellRectAt(view.pulse.index),
 					thickness,
@@ -274,24 +196,4 @@ func drawMaze(
 	}
 
 	return layout.Dimensions{Size: size}
-}
-
-func drawFrame(
-	ops *op.Ops,
-	rect image.Rectangle,
-	thickness int,
-	col color.NRGBA,
-) {
-	if thickness <= 0 || rect.Dx() <= 0 || rect.Dy() <= 0 {
-		return
-	}
-	if thickness*2 >= rect.Dx() || thickness*2 >= rect.Dy() {
-		draw.FillRect(ops, rect, col)
-		return
-	}
-
-	draw.FillRect(ops, image.Rect(rect.Min.X, rect.Min.Y, rect.Max.X, rect.Min.Y+thickness), col)
-	draw.FillRect(ops, image.Rect(rect.Min.X, rect.Max.Y-thickness, rect.Max.X, rect.Max.Y), col)
-	draw.FillRect(ops, image.Rect(rect.Min.X, rect.Min.Y+thickness, rect.Min.X+thickness, rect.Max.Y-thickness), col)
-	draw.FillRect(ops, image.Rect(rect.Max.X-thickness, rect.Min.Y+thickness, rect.Max.X, rect.Max.Y-thickness), col)
 }

@@ -15,6 +15,15 @@ func TestFillRect(t *testing.T) {
 	FillRect(&ops, image.Rect(0, 0, 0, 0), color.NRGBA{})
 }
 
+func TestStrokeRect(t *testing.T) {
+	var ops op.Ops
+	StrokeRect(&ops, image.Rect(0, 0, 10, 10), 2, color.NRGBA{R: 0xFF, A: 0xFF})
+	StrokeRect(&ops, image.Rect(0, 0, 10, 10), 0, color.NRGBA{})
+	StrokeRect(&ops, image.Rect(0, 0, 10, 10), -1, color.NRGBA{})
+	StrokeRect(&ops, image.Rect(0, 0, 0, 0), 2, color.NRGBA{})
+	StrokeRect(&ops, image.Rect(0, 0, 10, 10), 5, color.NRGBA{})
+}
+
 func TestStrokeLine(t *testing.T) {
 	var ops op.Ops
 	StrokeLine(&ops, f32.Pt(0, 0), f32.Pt(10, 10), 2, color.NRGBA{R: 0xFF, A: 0xFF})

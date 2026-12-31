@@ -61,6 +61,13 @@ func NewButton(
 	}
 }
 
+// NewToolbarButton 创建工具栏紧凑次要按钮。
+func NewToolbarButton(text string) *Button {
+	return NewButton(text).
+		SetVariant(ButtonSecondary).
+		SetCompact(true)
+}
+
 // OnClick
 //
 // 注册点击行为。

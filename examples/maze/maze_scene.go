@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"image"
 	"math"
-	"strconv"
 	"strings"
 	"time"
 
@@ -66,7 +65,7 @@ type MazeScene struct {
 	mode    editMode
 	hovered int
 
-	viewport      gridViewport
+	viewport      canvas.GridViewport
 	viewportValid bool
 
 	camera canvas.CameraController
@@ -102,22 +101,22 @@ func newMazeSceneWith(walls []bool, start, end int) *MazeScene {
 		walls:   wallsCopy,
 		start:   start,
 		end:     end,
-		hovered: noCell,
+		hovered: canvas.NoCell,
 		camera:  canvas.NewCameraController(),
 		player:  playback.NewPlayer(BFSSteps(wallsCopy, start, end), baseStepInterval),
 	}
 
-	scene.wallButton = newToolbarButton("画墙").OnClick(func() {
+	scene.wallButton = component.NewToolbarButton("画墙").OnClick(func() {
 		scene.setEditMode(editWall)
 	})
-	scene.startButton = newToolbarButton("起点").OnClick(func() {
+	scene.startButton = component.NewToolbarButton("起点").OnClick(func() {
 		scene.setEditMode(editStart)
 	})
-	scene.endButton = newToolbarButton("终点").OnClick(func() {
+	scene.endButton = component.NewToolbarButton("终点").OnClick(func() {
 		scene.setEditMode(editEnd)
 	})
-	scene.themeButton = newToolbarButton("深色").OnClick(scene.toggleTheme)
-	scene.zoomButton = newToolbarButton("缩放 100%").OnClick(scene.camera.Reset)
+	scene.themeButton = component.NewToolbarButton("深色").OnClick(scene.toggleTheme)
+	scene.zoomButton = component.NewToolbarButton("缩放 100%").OnClick(scene.camera.Reset)
 	scene.playbackBar = component.NewPlaybackBar(scene.player).
 		OnPrev(scene.stepBack).
 		OnStep(scene.manualStep).
@@ -216,12 +215,6 @@ func (s *MazeScene) toggleTheme() {
 	}
 }
 
-func newToolbarButton(text string) *component.Button {
-	return component.NewButton(text).
-		SetVariant(component.ButtonSecondary).
-		SetCompact(true)
-}
-
 func (s *MazeScene) reset() {
 	s.player.Reset()
 	s.replayTo(0)
@@ -283,7 +276,7 @@ func (s *MazeScene) handleCameraEvent(event canvas.CameraEvent) {
 	case canvas.CameraHover:
 		s.hovered = s.hitTestCell(event.Position)
 	case canvas.CameraLeave:
-		s.hovered = noCell
+		s.hovered = canvas.NoCell
 	case canvas.CameraClick:
 		s.editCell(s.hitTestCell(event.Position))
 	}
@@ -297,7 +290,7 @@ func (s *MazeScene) handlePointerEvent(pe pointer.Event) {
 
 func (s *MazeScene) hitTestCell(pos f32.Point) int {
 	if !s.viewportValid {
-		return noCell
+		return canvas.NoCell
 	}
 	world := s.camera.ScreenToWorld(pos)
 	return s.viewport.HitTest(world.Round())
@@ -362,7 +355,7 @@ func (s *MazeScene) statusText() string {
 		return "未找到路径"
 	}
 
-	speed := speedText(s.player.Speed())
+	speed := playback.SpeedText(s.player.Speed())
 	if !s.hasLast {
 		return fmt.Sprintf(
 			"共 %d 步 · 速度 %s，点击「播放」或「单步」开始",
@@ -396,10 +389,6 @@ func (s *MazeScene) statusText() string {
 		s.player.Total(),
 		speed,
 	)
-}
-
-func speedText(speed float64) string {
-	return strconv.FormatFloat(speed, 'f', -1, 64) + "x"
 }
 
 func (s *MazeScene) inspectText() string {
@@ -587,7 +576,12 @@ func (s *MazeScene) Element(th *style.Theme) layout.Widget {
 					1,
 					func(gtx layout.Context) layout.Dimensions {
 						size := gtx.Constraints.Max
-						s.viewport, s.viewportValid = fitGridViewport(gtx, mazeCols, mazeRows)
+						s.viewport, s.viewportValid = canvas.FitGrid(
+							image.Rectangle{Max: size},
+							mazeCols,
+							mazeRows,
+							gtx.Dp(mazeGapDp),
+						)
 						if size.X > 0 && size.Y > 0 {
 							bounds := image.Rectangle{Max: size}
 							s.camera.SetBounds(bounds, bounds)
