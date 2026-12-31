@@ -4,19 +4,33 @@ package main
 
 import (
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"unsafe"
 
 	"gioui.org/app"
+	"gioui.org/io/system"
 )
 
 const (
-	spiGetWorkArea       = 0x0030
-	swpNoSize            = 0x0001
-	swpNoZOrder          = 0x0004
-	swpNoActivate        = 0x0010
-	windowCornerRadiusDp = 10
-	standardScreenDPI    = 96
+	spiGetWorkArea          = 0x0030
+	swpNoSize               = 0x0001
+	swpNoZOrder             = 0x0004
+	swpNoActivate           = 0x0010
+	monitorDefaultToNearest = 0x0002
+	windowCornerRadiusDp    = 10
+	standardScreenDPI       = 96
+
+	menuMinimize   = 1
+	menuExit       = 2
+	mfString       = 0x0000
+	tpmRightButton = 0x0002
+	tpmReturnCmd   = 0x0100
+
+	gwlpWndProc   = ^uintptr(3)
+	wmNCRButtonUp = 0x00A5
+	wmContextMenu = 0x007B
+	wmNCDestroy   = 0x0082
 )
 
 var (
@@ -26,22 +40,49 @@ var (
 	procGetWindowRect        = user32.NewProc("GetWindowRect")
 	procSetWindowPos         = user32.NewProc("SetWindowPos")
 	procSystemParametersInfo = user32.NewProc("SystemParametersInfoW")
+	procMonitorFromWindow    = user32.NewProc("MonitorFromWindow")
+	procGetMonitorInfoW      = user32.NewProc("GetMonitorInfoW")
 	procGetDpiForWindow      = user32.NewProc("GetDpiForWindow")
 	procSetWindowRgn         = user32.NewProc("SetWindowRgn")
+	procCreatePopupMenu      = user32.NewProc("CreatePopupMenu")
+	procAppendMenuW          = user32.NewProc("AppendMenuW")
+	procTrackPopupMenu       = user32.NewProc("TrackPopupMenuEx")
+	procDestroyMenu          = user32.NewProc("DestroyMenu")
+	procGetCursorPos         = user32.NewProc("GetCursorPos")
+	procSetForegroundWindow  = user32.NewProc("SetForegroundWindow")
+	procPostMessageW         = user32.NewProc("PostMessageW")
+	procGetWindowLongPtrW    = user32.NewProc("GetWindowLongPtrW")
+	procSetWindowLongPtrW    = user32.NewProc("SetWindowLongPtrW")
+	procCallWindowProcW      = user32.NewProc("CallWindowProcW")
+	procDefWindowProcW       = user32.NewProc("DefWindowProcW")
 	procCreateRoundRectRgn   = gdi32.NewProc("CreateRoundRectRgn")
 	procDeleteObject         = gdi32.NewProc("DeleteObject")
 
 	platformWindowOnce sync.Once
 	regionUpdates      = make(chan struct{}, 1)
+	menuCommands       = make(chan uintptr, 4)
+	originalWndProc    atomic.Uintptr
+	wndProcCallback    = syscall.NewCallback(stockWndProc)
 )
 
 type winRect struct {
 	Left, Top, Right, Bottom int32
 }
 
+type winPoint struct {
+	X, Y int32
+}
+
+type monitorInfo struct {
+	Size    uint32
+	Monitor winRect
+	Work    winRect
+	Flags   uint32
+}
+
 // applyPlatformWindow 必须在后台 goroutine 调用：SetWindowPos/SetWindowRgn
 // 触发的 WM_WINDOWPOSCHANGED 会等待 Gio 当前帧完成，同步调用会与事件循环死锁。
-func applyPlatformWindow(ev app.ViewEvent) {
+func applyPlatformWindow(ev app.ViewEvent, w *app.Window) {
 	winEvent, ok := ev.(app.Win32ViewEvent)
 	if !ok || winEvent.HWND == 0 {
 		return
@@ -49,9 +90,56 @@ func applyPlatformWindow(ev app.ViewEvent) {
 	platformWindowOnce.Do(func() {
 		hwnd := syscall.Handle(winEvent.HWND)
 		placeBottomRight(hwnd)
+		installWindowProc(hwnd)
 		go regionWorker(hwnd)
+		go menuWorker(w)
 		refreshRoundedRegion()
 	})
+}
+
+// installWindowProc 只拦截非客户区右键消息：整窗 ActionMove 让右键走标题栏
+// 消息而非 Gio 指针事件，其余消息全部转发给 Gio 原窗口过程。
+func installWindowProc(hwnd syscall.Handle) {
+	orig, _, _ := procGetWindowLongPtrW.Call(uintptr(hwnd), gwlpWndProc)
+	if orig == 0 {
+		return
+	}
+	originalWndProc.Store(orig)
+	procSetWindowLongPtrW.Call(uintptr(hwnd), gwlpWndProc, wndProcCallback)
+}
+
+func stockWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
+	switch msg {
+	case wmNCRButtonUp, wmContextMenu:
+		if cmd := showContextMenu(syscall.Handle(hwnd)); cmd != 0 {
+			menuCommands <- cmd
+		}
+		return 0
+	case wmNCDestroy:
+		if orig := originalWndProc.Load(); orig != 0 {
+			procSetWindowLongPtrW.Call(hwnd, gwlpWndProc, orig)
+		}
+	}
+	orig := originalWndProc.Load()
+	if orig == 0 {
+		ret, _, _ := procDefWindowProcW.Call(hwnd, msg, wParam, lParam)
+		return ret
+	}
+	ret, _, _ := procCallWindowProcW.Call(orig, hwnd, msg, wParam, lParam)
+	return ret
+}
+
+// menuWorker 不能在窗口线程调用 w.Perform：Perform 会等待窗口循环处理
+// 唤醒消息，而窗口线程此时正阻塞在菜单模态循环或窗口过程中。
+func menuWorker(w *app.Window) {
+	for cmd := range menuCommands {
+		switch cmd {
+		case menuMinimize:
+			w.Perform(system.ActionMinimize)
+		case menuExit:
+			w.Perform(system.ActionClose)
+		}
+	}
 }
 
 // refreshRoundedRegion 只发信号，由 regionWorker 异步更新窗口区域：Windows
@@ -64,7 +152,7 @@ func refreshRoundedRegion() {
 }
 
 func regionWorker(hwnd syscall.Handle) {
-	var lastWidth, lastHeight int32
+	var lastWidth, lastHeight, lastRadius int32
 	for range regionUpdates {
 		rect, ok := windowRect(hwnd)
 		if !ok {
@@ -72,27 +160,24 @@ func regionWorker(hwnd syscall.Handle) {
 		}
 		width := rect.Right - rect.Left
 		height := rect.Bottom - rect.Top
-		if width <= 0 || height <= 0 || (width == lastWidth && height == lastHeight) {
+		if width <= 0 || height <= 0 {
 			continue
 		}
-		if applyRoundedRegion(hwnd, width, height) {
-			lastWidth, lastHeight = width, height
+		radius := windowCornerRadiusPx(hwnd)
+		if width == lastWidth && height == lastHeight && radius == lastRadius {
+			continue
+		}
+		if applyRoundedRegion(hwnd, width, height, radius) {
+			lastWidth, lastHeight, lastRadius = width, height, radius
 		}
 	}
 }
 
 func placeBottomRight(hwnd syscall.Handle) {
-	var work winRect
-	ret, _, _ := procSystemParametersInfo.Call(
-		spiGetWorkArea,
-		0,
-		uintptr(unsafe.Pointer(&work)),
-		0,
-	)
-	if ret == 0 {
+	work, ok := monitorWorkArea(hwnd)
+	if !ok {
 		return
 	}
-
 	rect, ok := windowRect(hwnd)
 	if !ok {
 		return
@@ -116,8 +201,26 @@ func placeBottomRight(hwnd syscall.Handle) {
 	)
 }
 
-func applyRoundedRegion(hwnd syscall.Handle, width, height int32) bool {
-	radius := windowCornerRadiusPx(hwnd)
+func monitorWorkArea(hwnd syscall.Handle) (winRect, bool) {
+	monitor, _, _ := procMonitorFromWindow.Call(uintptr(hwnd), monitorDefaultToNearest)
+	if monitor != 0 {
+		var info monitorInfo
+		info.Size = uint32(unsafe.Sizeof(info))
+		if ret, _, _ := procGetMonitorInfoW.Call(monitor, uintptr(unsafe.Pointer(&info))); ret != 0 {
+			return info.Work, true
+		}
+	}
+	var work winRect
+	ret, _, _ := procSystemParametersInfo.Call(
+		spiGetWorkArea,
+		0,
+		uintptr(unsafe.Pointer(&work)),
+		0,
+	)
+	return work, ret != 0
+}
+
+func applyRoundedRegion(hwnd syscall.Handle, width, height, radius int32) bool {
 	rgn, _, _ := procCreateRoundRectRgn.Call(
 		0,
 		0,
@@ -154,4 +257,37 @@ func windowRect(hwnd syscall.Handle) (winRect, bool) {
 	var rect winRect
 	ret, _, _ := procGetWindowRect.Call(uintptr(hwnd), uintptr(unsafe.Pointer(&rect)))
 	return rect, ret != 0
+}
+
+func showContextMenu(hwnd syscall.Handle) uintptr {
+	if hwnd == 0 {
+		return 0
+	}
+	menu, _, _ := procCreatePopupMenu.Call()
+	if menu == 0 {
+		return 0
+	}
+	defer procDestroyMenu.Call(menu)
+
+	minimizeText, _ := syscall.UTF16PtrFromString("最小化")
+	exitText, _ := syscall.UTF16PtrFromString("退出")
+	procAppendMenuW.Call(menu, mfString, menuMinimize, uintptr(unsafe.Pointer(minimizeText)))
+	procAppendMenuW.Call(menu, mfString, menuExit, uintptr(unsafe.Pointer(exitText)))
+
+	var pt winPoint
+	if ret, _, _ := procGetCursorPos.Call(uintptr(unsafe.Pointer(&pt))); ret == 0 {
+		return 0
+	}
+	procSetForegroundWindow.Call(uintptr(hwnd))
+	cmd, _, _ := procTrackPopupMenu.Call(
+		menu,
+		tpmRightButton|tpmReturnCmd,
+		uintptr(pt.X),
+		uintptr(pt.Y),
+		uintptr(hwnd),
+		0,
+	)
+	// 菜单关闭后向拥有者投递空消息，确保系统菜单状态正常退出。
+	procPostMessageW.Call(uintptr(hwnd), 0, 0, 0)
+	return cmd
 }

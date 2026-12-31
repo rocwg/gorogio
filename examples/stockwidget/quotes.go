@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -20,9 +21,11 @@ const (
 )
 
 type stockQuote struct {
-	Symbol string
-	Name   string
-	Price  string
+	Symbol        string
+	Name          string
+	Price         string
+	ChangePercent float64
+	HasChange     bool
 }
 
 type quoteClient struct {
@@ -102,11 +105,18 @@ func parseQuotes(body string, symbols []string) ([]stockQuote, error) {
 		if name == "" {
 			continue
 		}
-		bySymbol[symbol] = stockQuote{
+		quote := stockQuote{
 			Symbol: symbol,
 			Name:   name,
 			Price:  strings.TrimSpace(fields[3]),
 		}
+		if len(fields) > 32 {
+			if pct, err := strconv.ParseFloat(strings.TrimSpace(fields[32]), 64); err == nil {
+				quote.ChangePercent = pct
+				quote.HasChange = true
+			}
+		}
+		bySymbol[symbol] = quote
 	}
 
 	quotes := make([]stockQuote, 0, len(symbols))
@@ -119,6 +129,18 @@ func parseQuotes(body string, symbols []string) ([]stockQuote, error) {
 		return nil, errors.New("行情响应中没有有效股票数据")
 	}
 	return quotes, nil
+}
+
+func formatPrice(price string) string {
+	price = strings.TrimSpace(price)
+	if price == "" {
+		return "--"
+	}
+	value, err := strconv.ParseFloat(price, 64)
+	if err != nil || value <= 0 {
+		return "--"
+	}
+	return price
 }
 
 func parseSymbols(value string) []string {

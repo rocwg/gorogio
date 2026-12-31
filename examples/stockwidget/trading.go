@@ -15,6 +15,8 @@ const (
 	afternoonEnd          = 15 * 3600
 )
 
+var chinaLocation = time.FixedZone("CST", 8*3600)
+
 type tradingStatus struct {
 	Percent       int
 	Label         string
@@ -31,7 +33,8 @@ func (s tradingStatus) BarText() string {
 }
 
 func tradingStatusAt(t time.Time) tradingStatus {
-	sec := t.Hour()*3600 + t.Minute()*60 + t.Second()
+	bt := t.In(chinaLocation)
+	sec := bt.Hour()*3600 + bt.Minute()*60 + bt.Second()
 	switch {
 	case sec >= morningStart && sec < morningEnd:
 		percent := (sec - morningStart) * 100 / (morningEnd - morningStart)
@@ -55,6 +58,33 @@ func tradingStatusAt(t time.Time) tradingStatus {
 	default:
 		return tradingStatus{Label: "非交易时间"}
 	}
+}
+
+// nextMarketWake 返回严格晚于 t 的下一个行情/渲染唤醒时刻：非交易时段为下一
+// 工作日 9:15，午间休市为当日 13:00。
+func nextMarketWake(t time.Time) time.Time {
+	bt := t.In(chinaLocation)
+	year, month, day := bt.Date()
+	sec := bt.Hour()*3600 + bt.Minute()*60 + bt.Second()
+	if isWeekday(bt.Weekday()) {
+		switch {
+		case sec < morningStart:
+			return time.Date(year, month, day, 9, 15, 0, 0, chinaLocation)
+		case sec >= noonStart && sec < noonEnd:
+			return time.Date(year, month, day, 13, 0, 0, 0, chinaLocation)
+		}
+	}
+	for offset := 1; offset <= 7; offset++ {
+		candidate := time.Date(year, month, day+offset, 9, 15, 0, 0, chinaLocation)
+		if isWeekday(candidate.Weekday()) {
+			return candidate
+		}
+	}
+	return time.Date(year, month, day+1, 9, 15, 0, 0, chinaLocation)
+}
+
+func isWeekday(day time.Weekday) bool {
+	return day != time.Saturday && day != time.Sunday
 }
 
 func sessionStatus(label string, percent, remaining int, trading bool) tradingStatus {

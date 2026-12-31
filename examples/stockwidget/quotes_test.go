@@ -43,6 +43,43 @@ v_bad="broken";`
 	}
 }
 
+func TestParseQuotesChangePercent(t *testing.T) {
+	fields := make([]string, 33)
+	fields[0] = "51"
+	fields[1] = "中南股份"
+	fields[2] = "000717"
+	fields[3] = "1.77"
+	fields[32] = "-5.35"
+	body := `v_sz000717="` + strings.Join(fields, "~") + `";`
+
+	quotes, err := parseQuotes(body, []string{"sz000717"})
+	if err != nil {
+		t.Fatalf("parseQuotes error = %v", err)
+	}
+	if len(quotes) != 1 || !quotes[0].HasChange || quotes[0].ChangePercent != -5.35 {
+		t.Fatalf("quotes = %+v, want ChangePercent=-5.35", quotes)
+	}
+}
+
+func TestFormatPrice(t *testing.T) {
+	tests := []struct {
+		price string
+		want  string
+	}{
+		{price: "1.77", want: "1.77"},
+		{price: " 94.12 ", want: "94.12"},
+		{price: "", want: "--"},
+		{price: "0.00", want: "--"},
+		{price: "-1.20", want: "--"},
+		{price: "abc", want: "--"},
+	}
+	for _, tt := range tests {
+		if got := formatPrice(tt.price); got != tt.want {
+			t.Fatalf("formatPrice(%q) = %q, want %q", tt.price, got, tt.want)
+		}
+	}
+}
+
 func TestParseQuotesRejectsEmptyResponse(t *testing.T) {
 	if _, err := parseQuotes("v_bad=\"broken\";", []string{"sz000717"}); err == nil {
 		t.Fatal("expected error for response without quotes")

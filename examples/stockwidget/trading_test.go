@@ -147,5 +147,63 @@ func TestTradingStatusAt(t *testing.T) {
 }
 
 func clockTime(hour, minute, second int) time.Time {
-	return time.Date(2026, 12, 31, hour, minute, second, 0, time.Local)
+	return time.Date(2026, 12, 31, hour, minute, second, 0, chinaLocation)
+}
+
+func TestTradingStatusAtUsesBeijingTime(t *testing.T) {
+	utc := time.Date(2026, 12, 31, 1, 15, 0, 0, time.UTC)
+	if got := tradingStatusAt(utc); got.Label != "盘前竞价" || got.Remaining != 600 {
+		t.Fatalf("UTC 01:15 status = %+v, want 北京时间 09:15 盘前竞价", got)
+	}
+}
+
+func TestNextMarketWake(t *testing.T) {
+	tests := []struct {
+		name string
+		at   time.Time
+		want time.Time
+	}{
+		{
+			name: "盘前",
+			at:   beijingTime(2026, 12, 31, 9, 14, 59),
+			want: beijingTime(2026, 12, 31, 9, 15, 0),
+		},
+		{
+			name: "午间休市",
+			at:   beijingTime(2026, 12, 31, 12, 15, 0),
+			want: beijingTime(2026, 12, 31, 13, 0, 0),
+		},
+		{
+			name: "收盘后",
+			at:   beijingTime(2026, 12, 31, 15, 0, 0),
+			want: beijingTime(2027, 1, 1, 9, 15, 0),
+		},
+		{
+			name: "周五收盘后跳到周一",
+			at:   beijingTime(2027, 1, 1, 15, 0, 0),
+			want: beijingTime(2027, 1, 4, 9, 15, 0),
+		},
+		{
+			name: "周末跳到周一",
+			at:   beijingTime(2027, 1, 2, 10, 30, 0),
+			want: beijingTime(2027, 1, 4, 9, 15, 0),
+		},
+		{
+			name: "非北京时间自动换算",
+			at:   time.Date(2026, 12, 31, 4, 0, 0, 0, time.UTC),
+			want: beijingTime(2026, 12, 31, 13, 0, 0),
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := nextMarketWake(tt.at)
+			if !got.Equal(tt.want) {
+				t.Fatalf("nextMarketWake(%v) = %v, want %v", tt.at, got, tt.want)
+			}
+		})
+	}
+}
+
+func beijingTime(year int, month time.Month, day, hour, minute, second int) time.Time {
+	return time.Date(year, month, day, hour, minute, second, 0, chinaLocation)
 }
