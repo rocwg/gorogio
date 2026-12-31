@@ -30,6 +30,17 @@
 - `draw` 图元、`primitive.Legend/Caption/Chips`、`style.Theme`
 - `playback.SpeedText`（纯展示格式化，不依赖 `Player`）
 
+## 回放示例复用边界
+
+四个回放示例都复用 `application.Scene`、`scene.Page`/`CanvasArea` 页面骨架、`scene.Update`/`RebuildPlayer` 播放辅助、`playback.Player` + `component.PlaybackBar`、`canvas.CameraController` 与主题同步；差异在于领域状态、步骤模型与画布命中方式，因此只共享通用框架，不强行抽取统一的数据模型或场景基类。
+
+| 示例 | 复用内容 | 留在示例内的部分 | 不提升为公共 API 的原因 |
+| --- | --- | --- | --- |
+| algo | 播放器与回放条、页面骨架、画布输入、`canvas.Viewport` 柱状图适配与命中、相机、主题与缩放同步、交换动画计时 | 排序步骤生成、排序状态回放与统计、交换动画语义、数据规模/算法切换、柱状图配色与数值展示 | 排序步骤结构、比较/交换/就位状态及柱状图命中属于算法可视化领域，只有这一种排序数据模型 |
+| maze | 播放器与回放条、页面骨架、画布输入、`canvas.GridViewport`/`FitGrid` 网格适配与命中、相机、图例与主题同步 | BFS 步骤生成与迷宫状态回放、墙体/起点/终点编辑规则、格子脉冲动画、迷宫配色与坐标文案 | 网格编辑语义、BFS 的发现/访问/回溯阶段和碰撞规则是迷宫领域逻辑，与其它网格场景复用的只有通用网格视口 |
+| dijkstra | 播放器与回放条、页面骨架、画布输入、相机、图例与主题同步 | 加权图结构、Dijkstra 步骤与松弛/确定状态回放、节点命中与图视口适配、图配色、起点/终点编辑与距离文案 | 加权图与松弛过程没有第二个消费者，图布局、节点命中与距离语义无法直接复用于网格或柱状图 |
+| life | 播放器与回放条、页面骨架、画布输入、`canvas.GridViewport`/`FitGrid` 网格适配与命中、相机、图例与主题同步 | 生命游戏演化规则、世代回放与出生/消散统计、格子点击切换与清空/示例重置、配色与代际上限 | 细胞自动机规则与世代差异模型属于生命游戏领域，网格视口和页面骨架已复用，再抽场景基类只会增加约束 |
+
 ## 连续模拟与实时场景的抽取边界
 
 `examples/spring` 的 `springSimulation` 与 `examples/elevator` 的 `elevatorMachine` 是示例领域逻辑，留在各自示例。两个非回放场景重复的有界帧时钟、倍速循环、重绘调度与适配视口已抽到 `examples/internal/scene`，暂不提升到公共库：当前只有两个示例消费者；且 `canvas.Viewport`/`canvas.FitViewport` 已被柱状图占用，语义不同，不能直接复用。等出现第三个非回放场景后再评估是否提升到 `anim`/`canvas` 公共 API。
