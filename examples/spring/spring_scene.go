@@ -233,11 +233,18 @@ func (s *SpringScene) handlePointerEvent(pe pointer.Event) {
 		}
 		s.camera.HandleEvent(pe)
 		s.updateHover(pe.Position)
-	case pointer.Cancel, pointer.Leave:
+	case pointer.Cancel:
 		if s.dragMass != springNoMass {
 			s.sim.releasePinned()
 			s.dragMass = springNoMass
 			s.dragOffset = vec2{}
+		}
+		s.camera.HandleEvent(pe)
+		s.hovered = springNoMass
+	case pointer.Leave:
+		if s.dragMass != springNoMass {
+			// Gio 在指针拖出事件区域时会投递 Leave，但后续 Drag 仍会送达。
+			return
 		}
 		s.camera.HandleEvent(pe)
 		s.hovered = springNoMass

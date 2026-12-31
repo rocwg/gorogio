@@ -324,6 +324,56 @@ func TestSpringSceneCanvasInputViaRouter(t *testing.T) {
 	}
 }
 
+func TestSpringSceneDragContinuesOutsideCanvas(t *testing.T) {
+	th := style.NewTheme()
+	s := NewSpringScene()
+	renderSpringScene(t, s, th, image.Pt(800, 600))
+
+	var r input.Router
+	var ops op.Ops
+	area := clip.Rect{Max: image.Pt(800, 600)}.Push(&ops)
+	event.Op(&ops, s.camera.Tag())
+	area.Pop()
+	gtx := springTestGtxAt(time.Unix(100, 0), image.Pt(800, 600))
+	gtx.Source = r.Source()
+	gtx.Ops = &ops
+	s.handleCanvasInput(gtx)
+	r.Frame(&ops)
+
+	target := 2
+	r.Queue(pointer.Event{
+		Kind:     pointer.Press,
+		Source:   pointer.Mouse,
+		Buttons:  pointer.ButtonPrimary,
+		Position: springMassScreen(s, target),
+	})
+	s.handleCanvasInput(gtx)
+	if s.dragMass != target || s.sim.pinned != target {
+		t.Fatalf("after Press: drag=%d pinned=%d, want %d", s.dragMass, s.sim.pinned, target)
+	}
+
+	outside := f32.Pt(900, -80)
+	r.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: outside})
+	s.handleCanvasInput(gtx)
+	if s.dragMass != target || s.sim.pinned != target {
+		t.Fatalf("leaving canvas ended drag: drag=%d pinned=%d", s.dragMass, s.sim.pinned)
+	}
+	body := s.sim.bodies[target]
+	margin := springBodyRadius + 0.08
+	if !almostEqual(body.pos.X, springWorldWidth-margin, 2e-3) || !almostEqual(body.pos.Y, margin, 2e-3) {
+		t.Fatalf("outside drag pos = %+v, want clamped (%.2f, %.2f)", body.pos, springWorldWidth-margin, margin)
+	}
+	if s.camera.Offset != (f32.Point{}) {
+		t.Fatalf("outside drag should not pan camera: offset=%v", s.camera.Offset)
+	}
+
+	r.Queue(pointer.Event{Kind: pointer.Release, Source: pointer.Mouse, Position: outside})
+	s.handleCanvasInput(gtx)
+	if s.dragMass != springNoMass || s.sim.pinned != -1 {
+		t.Fatalf("after outside Release: drag=%d pinned=%d", s.dragMass, s.sim.pinned)
+	}
+}
+
 func TestSpringSceneDragWhilePlayingPinsMass(t *testing.T) {
 	th := style.NewTheme()
 	s := NewSpringScene()
