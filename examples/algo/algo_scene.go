@@ -63,6 +63,7 @@ type AlgoScene struct {
 	algorithmIndex int
 	player         *Player
 	now            time.Time
+	theme          *style.Theme
 
 	playButton      *component.Button
 	prevButton      *component.Button
@@ -72,6 +73,7 @@ type AlgoScene struct {
 	sizeButton      *component.Button
 	algorithmButton *component.Button
 	speedButton     *component.Button
+	themeButton     *component.Button
 	timeline        *component.Slider
 }
 
@@ -104,6 +106,7 @@ func newAlgoSceneWithValues(values []int) *AlgoScene {
 	scene.sizeButton = newToolbarButton("规模").OnClick(scene.toggleSize)
 	scene.algorithmButton = newToolbarButton("算法").OnClick(scene.toggleAlgorithm)
 	scene.speedButton = newToolbarButton("速度").OnClick(scene.cycleSpeed)
+	scene.themeButton = newToolbarButton("深色").OnClick(scene.toggleTheme)
 	scene.timeline = component.NewSlider(0, float64(scene.player.Total()))
 	scene.timeline.OnChange(func(value float64) {
 		scene.seek(int(math.Round(value)))
@@ -129,6 +132,7 @@ func (s *AlgoScene) Update(
 	s.sizeButton.Update(gtx)
 	s.algorithmButton.Update(gtx)
 	s.speedButton.Update(gtx)
+	s.themeButton.Update(gtx)
 	s.timeline.Update(gtx)
 
 	s.handleCanvasInput(gtx)
@@ -205,6 +209,17 @@ func (s *AlgoScene) syncButtons() {
 	s.algorithmButton.
 		SetText("算法 " + strings.TrimSuffix(s.algorithm().title, "排序")).
 		SetActive(true)
+	if s.theme != nil && s.theme.Palette.IsDark() {
+		s.themeButton.SetText("浅色")
+	} else {
+		s.themeButton.SetText("深色")
+	}
+}
+
+func (s *AlgoScene) toggleTheme() {
+	if s.theme != nil {
+		s.theme.TogglePalette()
+	}
 }
 
 func newToolbarButton(text string) *component.Button {
@@ -451,6 +466,7 @@ func (s *AlgoScene) Element(
 	return modifier.Padding(
 		24,
 		func(gtx layout.Context) layout.Dimensions {
+			s.theme = th
 			s.syncButtons()
 
 			playback := container.Row(
@@ -521,6 +537,10 @@ func (s *AlgoScene) Element(
 								),
 							)(gtx)
 						}),
+						layout.Rigid(container.HorizontalSpace(th.Spacing.Small)),
+						layout.Rigid(primitive.VerticalDivider(th)),
+						layout.Rigid(container.HorizontalSpace(th.Spacing.Small)),
+						layout.Rigid(s.themeButton.Element(th)),
 					)
 				}),
 				layout.Rigid(container.VerticalSpace(4)),

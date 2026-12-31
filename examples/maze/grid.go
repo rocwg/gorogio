@@ -11,6 +11,7 @@ import (
 
 	"github.com/rocwg/gorogio/anim"
 	"github.com/rocwg/gorogio/draw"
+	"github.com/rocwg/gorogio/style"
 )
 
 const (
@@ -47,6 +48,50 @@ var (
 	mazeHoverColor    = color.NRGBA{R: 0x0D, G: 0x47, B: 0xA1, A: 0xFF}
 	mazePulseColor    = color.NRGBA{R: 0xFF, G: 0x70, B: 0x43, A: 0xFF}
 )
+
+type mazePalette struct {
+	wall     color.NRGBA
+	empty    color.NRGBA
+	frontier color.NRGBA
+	visited  color.NRGBA
+	path     color.NRGBA
+	start    color.NRGBA
+	end      color.NRGBA
+	hover    color.NRGBA
+	pulse    color.NRGBA
+}
+
+var (
+	lightMazePalette = mazePalette{
+		wall:     mazeWallColor,
+		empty:    mazeEmptyColor,
+		frontier: mazeFrontierColor,
+		visited:  mazeVisitedColor,
+		path:     mazePathColor,
+		start:    mazeStartColor,
+		end:      mazeEndColor,
+		hover:    mazeHoverColor,
+		pulse:    mazePulseColor,
+	}
+	darkMazePalette = mazePalette{
+		wall:     color.NRGBA{R: 0x54, G: 0x6E, B: 0x7A, A: 0xFF},
+		empty:    color.NRGBA{R: 0x1E, G: 0x26, B: 0x33, A: 0xFF},
+		frontier: color.NRGBA{R: 0xFF, G: 0xB7, B: 0x4D, A: 0xFF},
+		visited:  color.NRGBA{R: 0x4F, G: 0xC3, B: 0xF7, A: 0xFF},
+		path:     color.NRGBA{R: 0x66, G: 0xBB, B: 0x6A, A: 0xFF},
+		start:    color.NRGBA{R: 0x26, G: 0xA6, B: 0x9A, A: 0xFF},
+		end:      color.NRGBA{R: 0xEF, G: 0x53, B: 0x50, A: 0xFF},
+		hover:    color.NRGBA{R: 0x90, G: 0xCA, B: 0xF9, A: 0xFF},
+		pulse:    color.NRGBA{R: 0xFF, G: 0x8A, B: 0x65, A: 0xFF},
+	}
+)
+
+func mazePaletteFor(th *style.Theme) mazePalette {
+	if th.Palette.IsDark() {
+		return darkMazePalette
+	}
+	return lightMazePalette
+}
 
 type mazeView struct {
 	walls    []bool
@@ -163,26 +208,26 @@ func (vp gridViewport) HitTest(p image.Point) int {
 	return row*vp.Cols + col
 }
 
-func cellColorAt(index int, view mazeView) color.NRGBA {
+func cellColorAt(index int, view mazeView, pal mazePalette) color.NRGBA {
 	switch {
 	case index == view.start:
-		return mazeStartColor
+		return pal.start
 	case index == view.end:
-		return mazeEndColor
+		return pal.end
 	case index >= 0 && index < len(view.walls) && view.walls[index]:
-		return mazeWallColor
+		return pal.wall
 	case index >= 0 && index < len(view.path) && view.path[index]:
-		return mazePathColor
+		return pal.path
 	case index >= 0 && index < len(view.visited) && view.visited[index]:
-		return mazeVisitedColor
+		return pal.visited
 	case index >= 0 && index < len(view.frontier) && view.frontier[index]:
-		return mazeFrontierColor
+		return pal.frontier
 	default:
-		return mazeEmptyColor
+		return pal.empty
 	}
 }
 
-func drawMaze(gtx layout.Context, view mazeView) layout.Dimensions {
+func drawMaze(gtx layout.Context, pal mazePalette, view mazeView) layout.Dimensions {
 	size := gtx.Constraints.Max
 	vp, ok := fitGridViewport(gtx, mazeCols, mazeRows)
 	if !ok {
@@ -192,7 +237,7 @@ func drawMaze(gtx layout.Context, view mazeView) layout.Dimensions {
 	for row := 0; row < mazeRows; row++ {
 		for col := 0; col < mazeCols; col++ {
 			index := row*mazeCols + col
-			draw.FillRect(gtx.Ops, vp.CellRect(col, row), cellColorAt(index, view))
+			draw.FillRect(gtx.Ops, vp.CellRect(col, row), cellColorAt(index, view, pal))
 		}
 	}
 
@@ -201,7 +246,7 @@ func drawMaze(gtx layout.Context, view mazeView) layout.Dimensions {
 			gtx.Ops,
 			vp.CellRectAt(view.hovered),
 			gtx.Dp(mazeHoverBorderDp),
-			mazeHoverColor,
+			pal.hover,
 		)
 	}
 
@@ -215,7 +260,7 @@ func drawMaze(gtx layout.Context, view mazeView) layout.Dimensions {
 					gtx.Ops,
 					vp.CellRectAt(view.pulse.index),
 					thickness,
-					mazePulseColor,
+					pal.pulse,
 				)
 			}
 		}

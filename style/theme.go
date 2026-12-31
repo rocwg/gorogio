@@ -42,6 +42,47 @@ type Palette struct {
 	PrimaryTint color.NRGBA
 }
 
+// IsDark 根据基础表面色亮度判断是否为深色色板。
+func (p Palette) IsDark() bool {
+	r, g, b, _ := p.Surface.RGBA()
+	lum := (299*r + 587*g + 114*b) / 1000
+	return lum < 0x8000
+}
+
+// LightPalette 浅色语义色板。
+func LightPalette() Palette {
+	return Palette{
+		Surface:      color.NRGBA{R: 255, G: 255, B: 255, A: 255},
+		SurfaceMuted: color.NRGBA{R: 242, G: 244, B: 247, A: 255},
+		Border:       color.NRGBA{R: 217, G: 222, B: 230, A: 255},
+
+		Text:         color.NRGBA{R: 31, G: 36, B: 48, A: 255},
+		TextMuted:    color.NRGBA{R: 98, G: 108, B: 122, A: 255},
+		TextDisabled: color.NRGBA{R: 154, G: 163, B: 176, A: 255},
+
+		Primary:           color.NRGBA{R: 63, G: 81, B: 181, A: 255},
+		PrimaryForeground: color.NRGBA{R: 255, G: 255, B: 255, A: 255},
+		PrimaryTint:       color.NRGBA{R: 231, G: 234, B: 248, A: 255},
+	}
+}
+
+// DarkPalette 深色语义色板。
+func DarkPalette() Palette {
+	return Palette{
+		Surface:      color.NRGBA{R: 18, G: 21, B: 28, A: 255},
+		SurfaceMuted: color.NRGBA{R: 31, G: 36, B: 48, A: 255},
+		Border:       color.NRGBA{R: 52, G: 60, B: 76, A: 255},
+
+		Text:         color.NRGBA{R: 240, G: 243, B: 248, A: 255},
+		TextMuted:    color.NRGBA{R: 167, G: 176, B: 192, A: 255},
+		TextDisabled: color.NRGBA{R: 107, G: 117, B: 135, A: 255},
+
+		Primary:           color.NRGBA{R: 140, G: 158, B: 255, A: 255},
+		PrimaryForeground: color.NRGBA{R: 17, G: 21, B: 31, A: 255},
+		PrimaryTint:       color.NRGBA{R: 37, G: 44, B: 74, A: 255},
+	}
+}
+
 // Theme Render Environment（渲染环境）。
 type Theme struct {
 
@@ -55,8 +96,17 @@ type Theme struct {
 	Spacing Spacing
 }
 
-// NewTheme 创建默认主题
+// NewTheme 创建默认浅色主题
 func NewTheme() *Theme {
+	return newTheme(LightPalette())
+}
+
+// NewDarkTheme 创建深色主题
+func NewDarkTheme() *Theme {
+	return newTheme(DarkPalette())
+}
+
+func newTheme(palette Palette) *Theme {
 
 	// 初始化你自己的主题
 	th := &Theme{}
@@ -73,27 +123,7 @@ func NewTheme() *Theme {
 		)
 
 	// 语义色板
-	th.Palette = Palette{
-		Surface:      color.NRGBA{R: 255, G: 255, B: 255, A: 255},
-		SurfaceMuted: color.NRGBA{R: 242, G: 244, B: 247, A: 255},
-		Border:       color.NRGBA{R: 217, G: 222, B: 230, A: 255},
-
-		Text:         color.NRGBA{R: 31, G: 36, B: 48, A: 255},
-		TextMuted:    color.NRGBA{R: 98, G: 108, B: 122, A: 255},
-		TextDisabled: color.NRGBA{R: 154, G: 163, B: 176, A: 255},
-
-		Primary:           color.NRGBA{R: 63, G: 81, B: 181, A: 255},
-		PrimaryForeground: color.NRGBA{R: 255, G: 255, B: 255, A: 255},
-		PrimaryTint:       color.NRGBA{R: 231, G: 234, B: 248, A: 255},
-	}
-
-	// Material 组件与语义色板保持一致
-	th.Material.Palette = material.Palette{
-		Bg:         th.Palette.Surface,
-		Fg:         th.Palette.Text,
-		ContrastBg: th.Palette.Primary,
-		ContrastFg: th.Palette.PrimaryForeground,
-	}
+	th.SetPalette(palette)
 
 	// 自定义尺寸
 	th.Spacing.Small = unit.Dp(4)
@@ -101,4 +131,24 @@ func NewTheme() *Theme {
 	th.Spacing.Large = unit.Dp(16)
 
 	return th
+}
+
+// SetPalette 替换语义色板并同步 Material 配色。
+func (th *Theme) SetPalette(palette Palette) {
+	th.Palette = palette
+	th.Material.Palette = material.Palette{
+		Bg:         palette.Surface,
+		Fg:         palette.Text,
+		ContrastBg: palette.Primary,
+		ContrastFg: palette.PrimaryForeground,
+	}
+}
+
+// TogglePalette 在浅色与深色语义色板之间切换。
+func (th *Theme) TogglePalette() {
+	if th.Palette.IsDark() {
+		th.SetPalette(LightPalette())
+		return
+	}
+	th.SetPalette(DarkPalette())
 }

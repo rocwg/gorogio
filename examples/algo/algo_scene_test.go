@@ -1062,3 +1062,38 @@ func TestAlgoSceneButtonStates(t *testing.T) {
 		t.Fatal("play/step should be enabled after reset")
 	}
 }
+
+func TestAlgoSceneThemeToggle(t *testing.T) {
+	th := style.NewTheme()
+	s := newAlgoSceneWithValues([]int{3, 1, 2})
+	gtx := layout.Context{
+		Constraints: layout.Exact(image.Pt(800, 600)),
+		Metric:      unit.Metric{PxPerDp: 1, PxPerSp: 1},
+		Ops:         new(op.Ops),
+	}
+	s.Element(th)(gtx)
+	if s.themeButton.Text() != "深色" {
+		t.Fatalf("initial theme button = %q, want 深色", s.themeButton.Text())
+	}
+
+	s.toggleTheme()
+	s.syncButtons()
+	if !th.Palette.IsDark() {
+		t.Fatal("theme should switch to dark after toggle")
+	}
+	if s.themeButton.Text() != "浅色" {
+		t.Fatalf("dark theme button = %q, want 浅色", s.themeButton.Text())
+	}
+	if dims := s.Element(th)(gtx); dims.Size != gtx.Constraints.Max {
+		t.Fatalf("dark render size = %v, want %v", dims.Size, gtx.Constraints.Max)
+	}
+
+	s.toggleTheme()
+	s.syncButtons()
+	if th.Palette.IsDark() {
+		t.Fatal("theme should switch back to light after second toggle")
+	}
+	if s.themeButton.Text() != "深色" {
+		t.Fatalf("light theme button = %q, want 深色", s.themeButton.Text())
+	}
+}

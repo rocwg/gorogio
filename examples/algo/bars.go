@@ -37,7 +37,43 @@ var (
 	barSortedColor   = color.NRGBA{R: 0x4C, G: 0xAF, B: 0x50, A: 0xFF}
 	barHoverColor    = color.NRGBA{R: 0x00, G: 0xAC, B: 0xC1, A: 0xFF}
 	barSelectedColor = color.NRGBA{R: 0x7B, G: 0x1F, B: 0xA2, A: 0xFF}
+	barMarkerInk     = color.NRGBA{R: 0x1F, G: 0x24, B: 0x30, A: 0xFF}
 )
+
+type barPalette struct {
+	base     color.NRGBA
+	compare  color.NRGBA
+	swap     color.NRGBA
+	sorted   color.NRGBA
+	hover    color.NRGBA
+	selected color.NRGBA
+}
+
+var (
+	lightBarPalette = barPalette{
+		base:     barColor,
+		compare:  barCompareColor,
+		swap:     barSwapColor,
+		sorted:   barSortedColor,
+		hover:    barHoverColor,
+		selected: barSelectedColor,
+	}
+	darkBarPalette = barPalette{
+		base:     color.NRGBA{R: 0x64, G: 0x74, B: 0x8B, A: 0xFF},
+		compare:  color.NRGBA{R: 0xFF, G: 0xCA, B: 0x28, A: 0xFF},
+		swap:     color.NRGBA{R: 0xEF, G: 0x53, B: 0x50, A: 0xFF},
+		sorted:   color.NRGBA{R: 0x66, G: 0xBB, B: 0x6A, A: 0xFF},
+		hover:    color.NRGBA{R: 0x26, G: 0xC6, B: 0xDA, A: 0xFF},
+		selected: color.NRGBA{R: 0xBA, G: 0x68, B: 0xC8, A: 0xFF},
+	}
+)
+
+func barPaletteFor(th *style.Theme) barPalette {
+	if th.Palette.IsDark() {
+		return darkBarPalette
+	}
+	return lightBarPalette
+}
 
 type barView struct {
 	values   []int
@@ -103,6 +139,7 @@ func drawBars(
 	if !ok {
 		return layout.Dimensions{Size: size}
 	}
+	pal := barPaletteFor(th)
 
 	swap := view.anim
 	animating := false
@@ -122,7 +159,7 @@ func drawBars(
 			continue
 		}
 		rect := vp.BarRectAt(float32(i), v)
-		draw.FillRect(gtx.Ops, rect, barColorAt(i, view))
+		draw.FillRect(gtx.Ops, rect, barColorAt(i, view, pal))
 		if shouldDrawBarLabel(i, stride, view) {
 			drawBarLabel(gtx, th, v, rect)
 		}
@@ -134,28 +171,28 @@ func drawBars(
 		posToI := float32(anim.Lerp(float64(swap.j), float64(swap.i), swapT))
 
 		rectA := vp.BarRectAt(posToJ, view.values[swap.j])
-		draw.FillRect(gtx.Ops, rectA, barColorAt(swap.j, view))
+		draw.FillRect(gtx.Ops, rectA, barColorAt(swap.j, view, pal))
 		drawBarLabel(gtx, th, view.values[swap.j], rectA)
 
 		rectB := vp.BarRectAt(posToI, view.values[swap.i])
-		draw.FillRect(gtx.Ops, rectB, barColorAt(swap.i, view))
+		draw.FillRect(gtx.Ops, rectB, barColorAt(swap.i, view, pal))
 		drawBarLabel(gtx, th, view.values[swap.i], rectB)
 
 		if label := barMarkerLabel(swap.i, view); label != "" {
-			drawBarMarker(gtx, th, vp, rectCenterX(rectA), label, view.last.Kind)
+			drawBarMarker(gtx, th, pal, vp, rectCenterX(rectA), label, view.last.Kind)
 		}
 		if label := barMarkerLabel(swap.j, view); label != "" && swap.j != swap.i {
-			drawBarMarker(gtx, th, vp, rectCenterX(rectB), label, view.last.Kind)
+			drawBarMarker(gtx, th, pal, vp, rectCenterX(rectB), label, view.last.Kind)
 		}
 	} else if view.hasLast {
 		i, j := view.last.I, view.last.J
 		if label := barMarkerLabel(i, view); label != "" {
 			rect := vp.BarRectAt(float32(i), view.values[i])
-			drawBarMarker(gtx, th, vp, rectCenterX(rect), label, view.last.Kind)
+			drawBarMarker(gtx, th, pal, vp, rectCenterX(rect), label, view.last.Kind)
 		}
 		if label := barMarkerLabel(j, view); label != "" && j != i {
 			rect := vp.BarRectAt(float32(j), view.values[j])
-			drawBarMarker(gtx, th, vp, rectCenterX(rect), label, view.last.Kind)
+			drawBarMarker(gtx, th, pal, vp, rectCenterX(rect), label, view.last.Kind)
 		}
 	}
 
@@ -183,20 +220,21 @@ func barMarkerLabel(index int, view barView) string {
 	}
 }
 
-func barMarkerColors(th *style.Theme, kind StepKind) (background, foreground color.NRGBA) {
+func barMarkerColors(pal barPalette, kind StepKind) (background, foreground color.NRGBA) {
 	switch kind {
 	case Compare:
-		return barCompareColor, th.Palette.Text
+		return pal.compare, barMarkerInk
 	case Swap:
-		return barSwapColor, th.Palette.PrimaryForeground
+		return pal.swap, barMarkerInk
 	default:
-		return barColor, th.Palette.Text
+		return pal.base, barMarkerInk
 	}
 }
 
 func drawBarMarker(
 	gtx layout.Context,
 	th *style.Theme,
+	pal barPalette,
 	vp canvas.Viewport,
 	centerX int,
 	label string,
@@ -207,7 +245,7 @@ func drawBarMarker(
 		return
 	}
 
-	background, foreground := barMarkerColors(th, kind)
+	background, foreground := barMarkerColors(pal, kind)
 	text := material.Label(th.Material, barMarkerSize, label)
 	text.MaxLines = 1
 	text.Color = foreground
@@ -294,32 +332,33 @@ func shouldDrawBarLabel(index, stride int, view barView) bool {
 func barColorAt(
 	index int,
 	view barView,
+	pal barPalette,
 ) color.NRGBA {
 
-	col := barColor
+	col := pal.base
 
 	if index < len(view.sorted) && view.sorted[index] {
-		col = barSortedColor
+		col = pal.sorted
 	}
 
 	if view.hasLast {
 		switch view.last.Kind {
 		case Compare:
 			if index == view.last.I || index == view.last.J {
-				col = barCompareColor
+				col = pal.compare
 			}
 		case Swap:
 			if index == view.last.I || index == view.last.J {
-				col = barSwapColor
+				col = pal.swap
 			}
 		}
 	}
 
 	if index == view.selected {
-		col = barSelectedColor
+		col = pal.selected
 	}
 	if index == view.hovered {
-		col = barHoverColor
+		col = pal.hover
 	}
 
 	return col

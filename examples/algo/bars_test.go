@@ -176,27 +176,60 @@ func TestBarColorAtPriority(t *testing.T) {
 		selected: canvas.NoBar,
 	}
 
-	if got := barColorAt(0, view); got != barCompareColor {
+	if got := barColorAt(0, view, lightBarPalette); got != barCompareColor {
 		t.Fatalf("compare bar color = %v, want %v", got, barCompareColor)
 	}
-	if got := barColorAt(1, view); got != barSortedColor {
+	if got := barColorAt(1, view, lightBarPalette); got != barSortedColor {
 		t.Fatalf("sorted bar color = %v, want %v", got, barSortedColor)
 	}
-	if got := barColorAt(3, view); got != barColor {
+	if got := barColorAt(3, view, lightBarPalette); got != barColor {
 		t.Fatalf("default bar color = %v, want %v", got, barColor)
 	}
 
 	view.selected = 3
-	if got := barColorAt(3, view); got != barSelectedColor {
+	if got := barColorAt(3, view, lightBarPalette); got != barSelectedColor {
 		t.Fatalf("selected bar color = %v, want %v", got, barSelectedColor)
 	}
 
 	view.hovered = 2
-	if got := barColorAt(2, view); got != barHoverColor {
+	if got := barColorAt(2, view, lightBarPalette); got != barHoverColor {
 		t.Fatalf("hovered bar color = %v, want %v", got, barHoverColor)
 	}
-	if got := barColorAt(3, view); got != barSelectedColor {
+	if got := barColorAt(3, view, lightBarPalette); got != barSelectedColor {
 		t.Fatalf("selected bar should remain selected, got %v", got)
+	}
+}
+
+func TestBarPaletteFollowsTheme(t *testing.T) {
+	th := style.NewTheme()
+	if got := barPaletteFor(th); got != lightBarPalette {
+		t.Fatalf("light bar palette = %+v, want lightBarPalette", got)
+	}
+
+	th.SetPalette(style.DarkPalette())
+	if got := barPaletteFor(th); got != darkBarPalette {
+		t.Fatalf("dark bar palette = %+v, want darkBarPalette", got)
+	}
+	if darkBarPalette == lightBarPalette {
+		t.Fatal("dark bar palette should differ from light palette")
+	}
+
+	view := barView{
+		sorted:   []bool{false, false},
+		last:     Step{Kind: Compare, I: 0, J: 1},
+		hasLast:  true,
+		hovered:  canvas.NoBar,
+		selected: canvas.NoBar,
+	}
+	if got := barColorAt(0, view, darkBarPalette); got != darkBarPalette.compare {
+		t.Fatalf("dark compare color = %v, want %v", got, darkBarPalette.compare)
+	}
+	background, foreground := barMarkerColors(darkBarPalette, Compare)
+	if background != darkBarPalette.compare {
+		t.Fatalf("marker background = %v, want %v", background, darkBarPalette.compare)
+	}
+	if foreground != barMarkerInk {
+		t.Fatalf("marker foreground = %v, want ink %v", foreground, barMarkerInk)
 	}
 }
 

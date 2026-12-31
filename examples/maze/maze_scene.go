@@ -69,6 +69,7 @@ type MazeScene struct {
 
 	player *Player
 	now    time.Time
+	theme  *style.Theme
 
 	playButton  *component.Button
 	prevButton  *component.Button
@@ -78,6 +79,7 @@ type MazeScene struct {
 	wallButton  *component.Button
 	startButton *component.Button
 	endButton   *component.Button
+	themeButton *component.Button
 	timeline    *component.Slider
 }
 
@@ -123,6 +125,7 @@ func newMazeSceneWith(walls []bool, start, end int) *MazeScene {
 	scene.endButton = newToolbarButton("终点").OnClick(func() {
 		scene.setEditMode(editEnd)
 	})
+	scene.themeButton = newToolbarButton("深色").OnClick(scene.toggleTheme)
 	scene.timeline = component.NewSlider(0, float64(scene.player.Total()))
 	scene.timeline.OnChange(func(value float64) {
 		scene.seek(int(math.Round(value)))
@@ -146,6 +149,7 @@ func (s *MazeScene) Update(gtx layout.Context) {
 	s.wallButton.Update(gtx)
 	s.startButton.Update(gtx)
 	s.endButton.Update(gtx)
+	s.themeButton.Update(gtx)
 	s.timeline.Update(gtx)
 
 	s.handleCanvasInput(gtx)
@@ -221,6 +225,17 @@ func (s *MazeScene) syncButtons() {
 	s.wallButton.SetActive(s.mode == editWall)
 	s.startButton.SetActive(s.mode == editStart)
 	s.endButton.SetActive(s.mode == editEnd)
+	if s.theme != nil && s.theme.Palette.IsDark() {
+		s.themeButton.SetText("浅色")
+	} else {
+		s.themeButton.SetText("深色")
+	}
+}
+
+func (s *MazeScene) toggleTheme() {
+	if s.theme != nil {
+		s.theme.TogglePalette()
+	}
 }
 
 func newToolbarButton(text string) *component.Button {
@@ -506,15 +521,15 @@ func (s *MazeScene) cellStateText(index int) string {
 	}
 }
 
-func mazeLegendItems() []primitive.LegendItem {
+func mazeLegendItems(pal mazePalette) []primitive.LegendItem {
 	return []primitive.LegendItem{
-		{Color: mazeStartColor, Label: "起点"},
-		{Color: mazeEndColor, Label: "终点"},
-		{Color: mazeWallColor, Label: "墙壁"},
-		{Color: mazeFrontierColor, Label: "边界"},
-		{Color: mazeVisitedColor, Label: "已访问"},
-		{Color: mazePathColor, Label: "路径"},
-		{Color: mazeEmptyColor, Label: "空地"},
+		{Color: pal.start, Label: "起点"},
+		{Color: pal.end, Label: "终点"},
+		{Color: pal.wall, Label: "墙壁"},
+		{Color: pal.frontier, Label: "边界"},
+		{Color: pal.visited, Label: "已访问"},
+		{Color: pal.path, Label: "路径"},
+		{Color: pal.empty, Label: "空地"},
 	}
 }
 
@@ -536,7 +551,9 @@ func (s *MazeScene) Element(th *style.Theme) layout.Widget {
 	return modifier.Padding(
 		24,
 		func(gtx layout.Context) layout.Dimensions {
+			s.theme = th
 			s.syncButtons()
+			pal := mazePaletteFor(th)
 
 			playback := container.Row(
 				container.Options{
@@ -607,6 +624,10 @@ func (s *MazeScene) Element(th *style.Theme) layout.Widget {
 								),
 							)(gtx)
 						}),
+						layout.Rigid(container.HorizontalSpace(th.Spacing.Small)),
+						layout.Rigid(primitive.VerticalDivider(th)),
+						layout.Rigid(container.HorizontalSpace(th.Spacing.Small)),
+						layout.Rigid(s.themeButton.Element(th)),
 					)
 				}),
 				layout.Rigid(container.VerticalSpace(4)),
@@ -614,7 +635,7 @@ func (s *MazeScene) Element(th *style.Theme) layout.Widget {
 				layout.Rigid(container.VerticalSpace(4)),
 				layout.Rigid(primitive.Caption(th, s.inspectText())),
 				layout.Rigid(container.VerticalSpace(8)),
-				layout.Rigid(primitive.Legend(th, mazeLegendItems())),
+				layout.Rigid(primitive.Legend(th, mazeLegendItems(pal))),
 				layout.Rigid(container.VerticalSpace(8)),
 				layout.Flexed(
 					1,
@@ -625,7 +646,7 @@ func (s *MazeScene) Element(th *style.Theme) layout.Widget {
 							event.Op(gtx.Ops, &s.canvasTag)
 						}
 						s.viewport, s.viewportValid = fitGridViewport(gtx, mazeCols, mazeRows)
-						return drawMaze(gtx, s.view())
+						return drawMaze(gtx, pal, s.view())
 					},
 				),
 			)

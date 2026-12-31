@@ -9,6 +9,8 @@ import (
 	"gioui.org/layout"
 	"gioui.org/op"
 	"gioui.org/unit"
+
+	"github.com/rocwg/gorogio/style"
 )
 
 func TestDefaultMazeLayout(t *testing.T) {
@@ -146,7 +148,7 @@ func TestCellColorAtPriority(t *testing.T) {
 		{index: 5, want: mazeEmptyColor},
 	}
 	for _, tc := range cases {
-		r, g, b, a := cellColorAt(tc.index, view).RGBA()
+		r, g, b, a := cellColorAt(tc.index, view, lightMazePalette).RGBA()
 		wr, wg, wb, wa := tc.want.RGBA()
 		if r != wr || g != wg || b != wb || a != wa {
 			t.Fatalf("cellColorAt(%d) = (%d,%d,%d,%d), want (%d,%d,%d,%d)", tc.index, r, g, b, a, wr, wg, wb, wa)
@@ -156,64 +158,106 @@ func TestCellColorAtPriority(t *testing.T) {
 	view.path = make([]bool, 10)
 	view.visited = make([]bool, 10)
 	view.frontier[3] = true
-	if cellColorAt(3, view) != mazeFrontierColor {
+	if cellColorAt(3, view, lightMazePalette) != mazeFrontierColor {
 		t.Fatal("frontier cell color mismatch")
 	}
 	view.frontier[3] = false
 	view.visited[3] = true
-	if cellColorAt(3, view) != mazeVisitedColor {
+	if cellColorAt(3, view, lightMazePalette) != mazeVisitedColor {
 		t.Fatal("visited cell color mismatch")
 	}
 }
 
+func TestMazePaletteFollowsTheme(t *testing.T) {
+	th := style.NewTheme()
+	if got := mazePaletteFor(th); got != lightMazePalette {
+		t.Fatalf("light maze palette = %+v, want lightMazePalette", got)
+	}
+
+	th.SetPalette(style.DarkPalette())
+	if got := mazePaletteFor(th); got != darkMazePalette {
+		t.Fatalf("dark maze palette = %+v, want darkMazePalette", got)
+	}
+	if darkMazePalette == lightMazePalette {
+		t.Fatal("dark maze palette should differ from light palette")
+	}
+
+	view := mazeView{
+		start: 0,
+		end:   1,
+	}
+	if got := cellColorAt(0, view, darkMazePalette); got != darkMazePalette.start {
+		t.Fatalf("dark start color = %v, want %v", got, darkMazePalette.start)
+	}
+	if got := cellColorAt(2, view, darkMazePalette); got != darkMazePalette.empty {
+		t.Fatalf("dark empty color = %v, want %v", got, darkMazePalette.empty)
+	}
+}
+
 func TestMazeLegendItems(t *testing.T) {
-	items := mazeLegendItems()
-	want := []struct {
-		label string
-		col   color.NRGBA
+	for _, tc := range []struct {
+		name string
+		pal  mazePalette
 	}{
-		{label: "起点", col: mazeStartColor},
-		{label: "终点", col: mazeEndColor},
-		{label: "墙壁", col: mazeWallColor},
-		{label: "边界", col: mazeFrontierColor},
-		{label: "已访问", col: mazeVisitedColor},
-		{label: "路径", col: mazePathColor},
-		{label: "空地", col: mazeEmptyColor},
-	}
-	if len(items) != len(want) {
-		t.Fatalf("legend items = %d, want %d", len(items), len(want))
-	}
-	for i, tc := range want {
-		if items[i].Label != tc.label || items[i].Color != tc.col {
-			t.Fatalf("legend[%d] = %q/%v, want %q/%v", i, items[i].Label, items[i].Color, tc.label, tc.col)
+		{name: "light", pal: lightMazePalette},
+		{name: "dark", pal: darkMazePalette},
+	} {
+		items := mazeLegendItems(tc.pal)
+		want := []struct {
+			label string
+			col   color.NRGBA
+		}{
+			{label: "起点", col: tc.pal.start},
+			{label: "终点", col: tc.pal.end},
+			{label: "墙壁", col: tc.pal.wall},
+			{label: "边界", col: tc.pal.frontier},
+			{label: "已访问", col: tc.pal.visited},
+			{label: "路径", col: tc.pal.path},
+			{label: "空地", col: tc.pal.empty},
+		}
+		if len(items) != len(want) {
+			t.Fatalf("%s legend items = %d, want %d", tc.name, len(items), len(want))
+		}
+		for i, wantItem := range want {
+			if items[i].Label != wantItem.label || items[i].Color != wantItem.col {
+				t.Fatalf("%s legend[%d] = %q/%v, want %q/%v", tc.name, i, items[i].Label, items[i].Color, wantItem.label, wantItem.col)
+			}
 		}
 	}
 }
 
 func TestDrawMazeRenders(t *testing.T) {
-	for _, scale := range []float32{1, 2} {
-		gtx := layout.Context{
-			Constraints: layout.Exact(image.Pt(int(800*scale), int(600*scale))),
-			Metric:      unit.Metric{PxPerDp: scale, PxPerSp: scale},
-			Ops:         new(op.Ops),
-		}
-		view := mazeView{
-			walls:    make([]bool, mazeCols*mazeRows),
-			visited:  make([]bool, mazeCols*mazeRows),
-			frontier: make([]bool, mazeCols*mazeRows),
-			path:     make([]bool, mazeCols*mazeRows),
-			start:    0,
-			end:      mazeCols*mazeRows - 1,
-			hovered:  5,
-			pulse: &pulseAnimation{
-				start:    time.Unix(100, 0),
-				duration: basePulseDuration,
-				index:    5,
-			},
-		}
-		dims := drawMaze(gtx, view)
-		if dims.Size != gtx.Constraints.Max {
-			t.Fatalf("scale %v: dims = %v, want %v", scale, dims.Size, gtx.Constraints.Max)
+	for _, pal := range []struct {
+		name string
+		pal  mazePalette
+	}{
+		{name: "light", pal: lightMazePalette},
+		{name: "dark", pal: darkMazePalette},
+	} {
+		for _, scale := range []float32{1, 2} {
+			gtx := layout.Context{
+				Constraints: layout.Exact(image.Pt(int(800*scale), int(600*scale))),
+				Metric:      unit.Metric{PxPerDp: scale, PxPerSp: scale},
+				Ops:         new(op.Ops),
+			}
+			view := mazeView{
+				walls:    make([]bool, mazeCols*mazeRows),
+				visited:  make([]bool, mazeCols*mazeRows),
+				frontier: make([]bool, mazeCols*mazeRows),
+				path:     make([]bool, mazeCols*mazeRows),
+				start:    0,
+				end:      mazeCols*mazeRows - 1,
+				hovered:  5,
+				pulse: &pulseAnimation{
+					start:    time.Unix(100, 0),
+					duration: basePulseDuration,
+					index:    5,
+				},
+			}
+			dims := drawMaze(gtx, pal.pal, view)
+			if dims.Size != gtx.Constraints.Max {
+				t.Fatalf("%s scale %v: dims = %v, want %v", pal.name, scale, dims.Size, gtx.Constraints.Max)
+			}
 		}
 	}
 }
