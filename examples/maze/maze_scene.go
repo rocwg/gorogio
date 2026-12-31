@@ -65,14 +65,10 @@ type MazeScene struct {
 	mode    editMode
 	hovered int
 
-	canvasTag     struct{}
 	viewport      gridViewport
 	viewportValid bool
-	canvasBounds  image.Rectangle
-	contentBounds image.Rectangle
 
-	camera canvas.Camera
-	drag   canvas.DragGesture
+	camera canvas.CameraController
 
 	player *Player
 	now    time.Time
@@ -111,7 +107,7 @@ func newMazeSceneWith(walls []bool, start, end int) *MazeScene {
 		start:   start,
 		end:     end,
 		hovered: noCell,
-		camera:  canvas.NewCamera(),
+		camera:  canvas.NewCameraController(),
 		player:  NewPlayer(BFSSteps(wallsCopy, start, end)),
 	}
 
@@ -135,7 +131,7 @@ func newMazeSceneWith(walls []bool, start, end int) *MazeScene {
 		scene.setEditMode(editEnd)
 	})
 	scene.themeButton = newToolbarButton("深色").OnClick(scene.toggleTheme)
-	scene.zoomButton = newToolbarButton("缩放 100%").OnClick(scene.resetCamera)
+	scene.zoomButton = newToolbarButton("缩放 100%").OnClick(scene.camera.Reset)
 	scene.timeline = component.NewSlider(0, float64(scene.player.Total()))
 	scene.timeline.OnChange(func(value float64) {
 		scene.seek(int(math.Round(value)))
@@ -252,18 +248,6 @@ func (s *MazeScene) toggleTheme() {
 	}
 }
 
-func (s *MazeScene) resetCamera() {
-	s.camera.Reset()
-	s.clampCamera()
-}
-
-func (s *MazeScene) clampCamera() {
-	if s.viewportValid &&
-		s.canvasBounds.Dx() > 0 && s.canvasBounds.Dy() > 0 {
-		s.camera.Clamp(s.canvasBounds, s.contentBounds)
-	}
-}
-
 func newToolbarButton(text string) *component.Button {
 	return component.NewButton(text).
 		SetVariant(component.ButtonSecondary).
@@ -333,63 +317,23 @@ func (s *MazeScene) rebuildMaze() {
 }
 
 func (s *MazeScene) handleCanvasInput(gtx layout.Context) {
-	filter := pointer.Filter{
-		Target: &s.canvasTag,
-		Kinds: pointer.Move |
-			pointer.Drag |
-			pointer.Enter |
-			pointer.Leave |
-			pointer.Cancel |
-			pointer.Press |
-			pointer.Release |
-			pointer.Scroll,
-		ScrollX: pointer.ScrollRange{Min: -1 << 20, Max: 1 << 20},
-		ScrollY: pointer.ScrollRange{Min: -1 << 20, Max: 1 << 20},
-	}
-	for {
-		ev, ok := gtx.Source.Event(filter)
-		if !ok {
-			return
-		}
-		pe, ok := ev.(pointer.Event)
-		if !ok {
-			continue
-		}
-		s.handlePointerEvent(pe)
+	s.camera.Update(gtx, s.handleCameraEvent)
+}
+
+func (s *MazeScene) handleCameraEvent(event canvas.CameraEvent) {
+	switch event.Kind {
+	case canvas.CameraHover:
+		s.hovered = s.hitTestCell(event.Position)
+	case canvas.CameraLeave:
+		s.hovered = noCell
+	case canvas.CameraClick:
+		s.editCell(s.hitTestCell(event.Position))
 	}
 }
 
 func (s *MazeScene) handlePointerEvent(pe pointer.Event) {
-	switch pe.Kind {
-	case pointer.Enter:
-		s.hovered = s.hitTestCell(pe.Position)
-	case pointer.Move, pointer.Drag:
-		s.hovered = s.hitTestCell(pe.Position)
-		if delta, dragging := s.drag.Move(pe.Position); dragging {
-			s.camera.Pan(delta)
-			s.clampCamera()
-		}
-	case pointer.Leave:
-		s.hovered = noCell
-	case pointer.Cancel:
-		s.hovered = noCell
-		s.drag.Cancel()
-	case pointer.Press:
-		if pe.Source == pointer.Mouse && pe.Buttons != pointer.ButtonPrimary {
-			return
-		}
-		s.drag.Press(pe.Position)
-	case pointer.Release:
-		if s.drag.Release() {
-			s.editCell(s.hitTestCell(pe.Position))
-		}
-		s.hovered = s.hitTestCell(pe.Position)
-	case pointer.Scroll:
-		if factor := canvas.WheelZoomFactor(pe.Scroll.Y); factor != 1 {
-			s.camera.ZoomAt(pe.Position, factor)
-			s.clampCamera()
-		}
-		s.hovered = s.hitTestCell(pe.Position)
+	for _, event := range s.camera.HandleEvent(pe) {
+		s.handleCameraEvent(event)
 	}
 }
 
@@ -697,13 +641,12 @@ func (s *MazeScene) Element(th *style.Theme) layout.Widget {
 						size := gtx.Constraints.Max
 						s.viewport, s.viewportValid = fitGridViewport(gtx, mazeCols, mazeRows)
 						if size.X > 0 && size.Y > 0 {
-							s.canvasBounds = image.Rectangle{Max: size}
-							s.contentBounds = s.canvasBounds
-							s.clampCamera()
+							bounds := image.Rectangle{Max: size}
+							s.camera.SetBounds(bounds, bounds)
 							defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
-							event.Op(gtx.Ops, &s.canvasTag)
+							event.Op(gtx.Ops, s.camera.Tag())
 						}
-						return drawMaze(gtx, pal, s.view(), s.camera)
+						return drawMaze(gtx, pal, s.view(), s.camera.Camera)
 					},
 				),
 			)

@@ -380,7 +380,7 @@ func TestAlgoSceneCanvasInputViaRouter(t *testing.T) {
 	var r input.Router
 	var ops op.Ops
 	area := clip.Rect{Max: image.Pt(800, 400)}.Push(&ops)
-	event.Op(&ops, &s.canvasTag)
+	event.Op(&ops, s.camera.Tag())
 	area.Pop()
 	gtx := testGtxAt(time.Unix(100, 0))
 	gtx.Source = r.Source()
@@ -1203,7 +1203,7 @@ func TestAlgoSceneCameraZoomPanAndReset(t *testing.T) {
 		t.Fatalf("drag release selected = %d, want NoBar", s.selected)
 	}
 
-	s.resetCamera()
+	s.camera.Reset()
 	s.syncButtons()
 	if !s.camera.IsDefault() {
 		t.Fatalf("camera after reset = %+v, want default", s.camera)

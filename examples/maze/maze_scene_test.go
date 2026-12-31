@@ -643,7 +643,7 @@ func TestMazeSceneCanvasInputViaRouter(t *testing.T) {
 	var r input.Router
 	var ops op.Ops
 	area := clip.Rect{Max: image.Pt(800, 600)}.Push(&ops)
-	event.Op(&ops, &s.canvasTag)
+	event.Op(&ops, s.camera.Tag())
 	area.Pop()
 	gtx := mazeTestGtxAt(time.Unix(100, 0))
 	gtx.Source = r.Source()
@@ -991,7 +991,7 @@ func TestMazeSceneCameraZoomPanAndReset(t *testing.T) {
 		t.Fatal("drag release should not edit wall")
 	}
 
-	s.resetCamera()
+	s.camera.Reset()
 	s.syncButtons()
 	if !s.camera.IsDefault() {
 		t.Fatalf("camera after reset = %+v, want default", s.camera)
