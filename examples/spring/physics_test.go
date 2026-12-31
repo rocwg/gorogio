@@ -87,7 +87,7 @@ func TestSpringSimulationFallsAndStaysFinite(t *testing.T) {
 			!isFinite(body.vel.X) || !isFinite(body.vel.Y) {
 			t.Fatalf("body %d diverged after 20s: %+v", i, body)
 		}
-		if dist := body.pos.sub(sim.anchor).length(); dist > 6.5 {
+		if dist := body.pos.Sub(sim.anchor).Length(); dist > 6.5 {
 			t.Fatalf("body %d distance from anchor after 20s = %v, want <= 6.5", i, dist)
 		}
 	}

@@ -14,6 +14,7 @@ import (
 
 	"github.com/rocwg/gorogio/canvas"
 	"github.com/rocwg/gorogio/draw"
+	"github.com/rocwg/gorogio/examples/internal/scene"
 	"github.com/rocwg/gorogio/primitive"
 	"github.com/rocwg/gorogio/style"
 )
@@ -42,68 +43,7 @@ const (
 	elevatorCallHitHalfHeight = 0.32
 )
 
-type vec2 struct {
-	X, Y float64
-}
-
-type elevatorViewport struct {
-	scale  float64
-	offset vec2
-	valid  bool
-}
-
-func fitElevatorViewport(size image.Point) elevatorViewport {
-	if size.X <= 0 || size.Y <= 0 {
-		return elevatorViewport{}
-	}
-	scale := math.Min(
-		float64(size.X)/elevatorWorldWidth,
-		float64(size.Y)/elevatorWorldHeight,
-	)
-	if scale <= 0 || math.IsNaN(scale) || math.IsInf(scale, 0) {
-		return elevatorViewport{}
-	}
-	return elevatorViewport{
-		scale: scale,
-		offset: vec2{
-			X: (float64(size.X) - elevatorWorldWidth*scale) / 2,
-			Y: (float64(size.Y) - elevatorWorldHeight*scale) / 2,
-		},
-		valid: true,
-	}
-}
-
-func (vp elevatorViewport) toContent(p vec2) f32.Point {
-	return f32.Pt(
-		float32(p.X*vp.scale+vp.offset.X),
-		float32(p.Y*vp.scale+vp.offset.Y),
-	)
-}
-
-func (vp elevatorViewport) toWorld(p f32.Point) vec2 {
-	if !vp.valid || vp.scale == 0 {
-		return vec2{}
-	}
-	return vec2{
-		X: (float64(p.X) - vp.offset.X) / vp.scale,
-		Y: (float64(p.Y) - vp.offset.Y) / vp.scale,
-	}
-}
-
-func (vp elevatorViewport) px(world float64) float32 {
-	return float32(world * vp.scale)
-}
-
-func (vp elevatorViewport) rect(x0, y0, x1, y1 float64) image.Rectangle {
-	a := vp.toContent(vec2{X: x0, Y: y0})
-	b := vp.toContent(vec2{X: x1, Y: y1})
-	return image.Rect(
-		int(math.Round(float64(a.X))),
-		int(math.Round(float64(a.Y))),
-		int(math.Round(float64(b.X))),
-		int(math.Round(float64(b.Y))),
-	)
-}
+type vec2 = scene.Vec2
 
 func elevatorFloorY(floor int) float64 {
 	return elevatorBottomFloorY - float64(floor)*elevatorFloorSpacing
@@ -175,16 +115,16 @@ func drawElevator(
 	pal elevatorPalette,
 	machine *elevatorMachine,
 	hovered int,
-	vp elevatorViewport,
+	vp scene.Viewport,
 	cam canvas.Camera,
 ) layout.Dimensions {
 	size := gtx.Constraints.Max
-	if machine == nil || !vp.valid || size.X <= 0 || size.Y <= 0 {
+	if machine == nil || !vp.Valid || size.X <= 0 || size.Y <= 0 {
 		return layout.Dimensions{Size: size}
 	}
 	defer op.Affine(cam.Affine()).Push(gtx.Ops).Pop()
 
-	shaftRect := vp.rect(
+	shaftRect := vp.Rect(
 		elevatorShaftLeft,
 		elevatorBuildingTop,
 		elevatorShaftRight,
@@ -192,20 +132,20 @@ func drawElevator(
 	)
 	draw.FillRect(gtx.Ops, shaftRect, pal.shaft)
 
-	floorLineWidth := max(float32(1), vp.px(0.03))
+	floorLineWidth := max(float32(1), vp.Px(0.03))
 	for f := 0; f < elevatorFloorCount; f++ {
 		if f < elevatorFloorCount-1 {
 			y := elevatorFloorY(f) - elevatorFloorSpacing/2
 			draw.StrokeLine(
 				gtx.Ops,
-				vp.toContent(vec2{X: elevatorBuildingLeft, Y: y}),
-				vp.toContent(vec2{X: elevatorBuildingRight, Y: y}),
+				vp.ToContent(vec2{X: elevatorBuildingLeft, Y: y}),
+				vp.ToContent(vec2{X: elevatorBuildingRight, Y: y}),
 				floorLineWidth,
 				pal.frame,
 			)
 		}
-		center := vp.toContent(elevatorCallButtonPos(f))
-		radius := vp.px(elevatorCallButtonRadius)
+		center := vp.ToContent(elevatorCallButtonPos(f))
+		radius := vp.Px(elevatorCallButtonRadius)
 		col := pal.callBg
 		textCol := pal.callText
 		if machine.requests[f] {
@@ -217,8 +157,8 @@ func drawElevator(
 			draw.StrokeCircle(
 				gtx.Ops,
 				center,
-				radius+max(float32(2), vp.px(0.05)),
-				max(float32(1.5), vp.px(0.03)),
+				radius+max(float32(2), vp.Px(0.05)),
+				max(float32(1.5), vp.Px(0.03)),
 				pal.hover,
 			)
 		}
@@ -227,20 +167,20 @@ func drawElevator(
 
 	draw.StrokeRect(
 		gtx.Ops,
-		vp.rect(
+		vp.Rect(
 			elevatorBuildingLeft,
 			elevatorBuildingTop,
 			elevatorBuildingRight,
 			elevatorBuildingBottom,
 		),
-		max(1, int(math.Round(float64(vp.px(0.04))))),
+		max(1, int(math.Round(float64(vp.Px(0.04))))),
 		pal.frame,
 	)
 
 	cabinY := elevatorPositionY(machine.position)
 	halfW := elevatorCabinWidth / 2
 	halfH := elevatorCabinHeight / 2
-	cabinRect := vp.rect(
+	cabinRect := vp.Rect(
 		elevatorCabinCenterX-halfW,
 		cabinY-halfH,
 		elevatorCabinCenterX+halfW,
@@ -252,7 +192,7 @@ func drawElevator(
 	innerRight := elevatorCabinCenterX + halfW - elevatorCabinInset
 	innerTop := cabinY - halfH + elevatorCabinInset
 	innerBottom := cabinY + halfH - elevatorCabinInset
-	draw.FillRect(gtx.Ops, vp.rect(innerLeft, innerTop, innerRight, innerBottom), pal.shaft)
+	draw.FillRect(gtx.Ops, vp.Rect(innerLeft, innerTop, innerRight, innerBottom), pal.shaft)
 
 	innerWidth := innerRight - innerLeft
 	gap := machine.door * innerWidth * 0.62
@@ -260,12 +200,12 @@ func drawElevator(
 	if doorWidth > 0.001 {
 		draw.FillRect(
 			gtx.Ops,
-			vp.rect(innerLeft, innerTop, innerLeft+doorWidth, innerBottom),
+			vp.Rect(innerLeft, innerTop, innerLeft+doorWidth, innerBottom),
 			pal.door,
 		)
 		draw.FillRect(
 			gtx.Ops,
-			vp.rect(innerRight-doorWidth, innerTop, innerRight, innerBottom),
+			vp.Rect(innerRight-doorWidth, innerTop, innerRight, innerBottom),
 			pal.door,
 		)
 	}
@@ -273,7 +213,7 @@ func drawElevator(
 	draw.StrokeRect(
 		gtx.Ops,
 		cabinRect,
-		max(1, int(math.Round(float64(vp.px(0.035))))),
+		max(1, int(math.Round(float64(vp.Px(0.035))))),
 		pal.frame,
 	)
 

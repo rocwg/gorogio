@@ -15,6 +15,7 @@ import (
 	"gioui.org/op/clip"
 	"gioui.org/unit"
 
+	"github.com/rocwg/gorogio/examples/internal/scene"
 	"github.com/rocwg/gorogio/style"
 )
 
@@ -34,7 +35,7 @@ func renderElevatorScene(t *testing.T, s *ElevatorScene, th *style.Theme, size i
 	if dims.Size != size {
 		t.Fatalf("scene dims = %v, want %v", dims.Size, size)
 	}
-	if !s.viewportValid {
+	if !s.viewport.Valid {
 		t.Fatal("viewport not initialized after render")
 	}
 }
@@ -116,8 +117,8 @@ func TestElevatorSceneClockSpeedCapReset(t *testing.T) {
 	t0 := time.Unix(100, 0)
 	size := image.Pt(800, 600)
 	s.Update(elevatorTestGtxAt(t0, size))
-	if !s.machine.isInitial() || s.last != t0 {
-		t.Fatalf("after initial frame: initial=%v last=%v", s.machine.isInitial(), s.last)
+	if !s.machine.isInitial() || s.clock.Last() != t0 {
+		t.Fatalf("after initial frame: initial=%v last=%v", s.machine.isInitial(), s.clock.Last())
 	}
 
 	s.requestFloor(2)
@@ -143,8 +144,8 @@ func TestElevatorSceneClockSpeedCapReset(t *testing.T) {
 
 	s.cycleSpeed()
 	s.syncButtons()
-	if s.speed != 2 || s.speedButton.Text() != "速度 2x" {
-		t.Fatalf("speed after cycle = %v button=%q", s.speed, s.speedButton.Text())
+	if s.clock.Speed() != 2 || s.speedButton.Text() != "速度 2x" {
+		t.Fatalf("speed after cycle = %v button=%q", s.clock.Speed(), s.speedButton.Text())
 	}
 	s.Update(elevatorTestGtxAt(t0.Add(50*time.Millisecond), size))
 	wantPos = 0.075 / elevatorTravelSeconds
@@ -166,25 +167,25 @@ func TestElevatorSceneClockSpeedCapReset(t *testing.T) {
 	}
 
 	s.cycleSpeed()
-	if s.speed != 4 {
-		t.Fatalf("speed = %v, want 4", s.speed)
+	if s.clock.Speed() != 4 {
+		t.Fatalf("speed = %v, want 4", s.clock.Speed())
 	}
 	s.cycleSpeed()
-	if s.speed != 1 {
-		t.Fatalf("wrapped speed = %v, want 1", s.speed)
+	if s.clock.Speed() != 1 {
+		t.Fatalf("wrapped speed = %v, want 1", s.clock.Speed())
 	}
 	s.cycleSpeed()
-	if s.speed != 2 {
-		t.Fatalf("speed = %v, want 2", s.speed)
+	if s.clock.Speed() != 2 {
+		t.Fatalf("speed = %v, want 2", s.clock.Speed())
 	}
 
 	now := t0.Add(50 * time.Millisecond)
 	s.reset()
-	if !s.machine.isInitial() || s.hovered != elevatorNoFloor || s.last != now {
-		t.Fatalf("after reset: initial=%v hovered=%d last=%v", s.machine.isInitial(), s.hovered, s.last)
+	if !s.machine.isInitial() || s.hovered != elevatorNoFloor || s.clock.Last() != now {
+		t.Fatalf("after reset: initial=%v hovered=%d last=%v", s.machine.isInitial(), s.hovered, s.clock.Last())
 	}
-	if s.speed != 2 {
-		t.Fatalf("reset should preserve speed 2, got %v", s.speed)
+	if s.clock.Speed() != 2 {
+		t.Fatalf("reset should preserve speed 2, got %v", s.clock.Speed())
 	}
 	s.syncButtons()
 	if !s.resetButton.Disabled() || s.doorButton.Disabled() || s.doorButton.Text() != "开门" {
@@ -377,7 +378,7 @@ func TestElevatorSceneCanvasInputViaRouter(t *testing.T) {
 		t.Fatalf("duplicate click changed machine: %+v", *s.machine)
 	}
 
-	anchor := s.viewport.toContent(vec2{X: elevatorWorldWidth / 2, Y: elevatorWorldHeight / 2})
+	anchor := s.viewport.ToContent(vec2{X: elevatorWorldWidth / 2, Y: elevatorWorldHeight / 2})
 	r.Queue(pointer.Event{
 		Kind:     pointer.Scroll,
 		Source:   pointer.Mouse,
@@ -508,7 +509,7 @@ func TestElevatorSceneHitTestAfterResizeAndDPI(t *testing.T) {
 		{size: image.Pt(1600, 1200), scale: 2},
 	}
 
-	var prev elevatorViewport
+	var prev scene.Viewport
 	for i, tc := range cases {
 		gtx := layout.Context{
 			Constraints: layout.Exact(tc.size),
@@ -518,7 +519,7 @@ func TestElevatorSceneHitTestAfterResizeAndDPI(t *testing.T) {
 		if dims := s.Element(th)(gtx); dims.Size != tc.size {
 			t.Fatalf("case %d: dims = %v, want %v", i, dims.Size, tc.size)
 		}
-		if !s.viewportValid {
+		if !s.viewport.Valid {
 			t.Fatalf("case %d: viewport should be valid", i)
 		}
 		if i > 0 && s.viewport == prev {
@@ -593,41 +594,41 @@ func TestElevatorSceneThemeZoomAndViewportHelpers(t *testing.T) {
 		t.Fatalf("zoom button reset = %q active=%v", got, s.zoomButton.Active())
 	}
 
-	if vp := fitElevatorViewport(image.Point{}); vp.valid {
+	if vp := scene.FitViewport(image.Point{}, elevatorWorldWidth, elevatorWorldHeight); vp.Valid {
 		t.Fatalf("zero canvas viewport should be invalid: %+v", vp)
 	}
-	if vp := fitElevatorViewport(image.Pt(-1, 600)); vp.valid {
+	if vp := scene.FitViewport(image.Pt(-1, 600), elevatorWorldWidth, elevatorWorldHeight); vp.Valid {
 		t.Fatalf("negative canvas viewport should be invalid: %+v", vp)
 	}
-	vp := fitElevatorViewport(image.Pt(800, 600))
-	if !vp.valid {
+	vp := scene.FitViewport(image.Pt(800, 600), elevatorWorldWidth, elevatorWorldHeight)
+	if !vp.Valid {
 		t.Fatal("viewport for 800x600 should be valid")
 	}
-	if !almostEqual(vp.scale, 80, 1e-9) ||
-		!almostEqual(vp.offset.X, 0, 1e-9) ||
-		!almostEqual(vp.offset.Y, 20, 1e-9) {
+	if !almostEqual(vp.Scale, 80, 1e-9) ||
+		!almostEqual(vp.Offset.X, 0, 1e-9) ||
+		!almostEqual(vp.Offset.Y, 20, 1e-9) {
 		t.Fatalf("viewport fit = %+v, want scale 80 offset (0,20)", vp)
 	}
-	if got := vp.px(0.5); !almostEqual(float64(got), 40, 1e-6) {
+	if got := vp.Px(0.5); !almostEqual(float64(got), 40, 1e-6) {
 		t.Fatalf("px(0.5) = %v, want 40", got)
 	}
-	point := vp.toContent(vec2{X: 5, Y: 1})
+	point := vp.ToContent(vec2{X: 5, Y: 1})
 	if !almostEqual(float64(point.X), 400, 1e-6) || !almostEqual(float64(point.Y), 100, 1e-6) {
 		t.Fatalf("toContent(5,1) = %v, want (400,100)", point)
 	}
-	back := vp.toWorld(point)
+	back := vp.ToWorld(point)
 	if !almostEqual(back.X, 5, 1e-9) || !almostEqual(back.Y, 1, 1e-9) {
 		t.Fatalf("toWorld roundtrip = %+v, want (5,1)", back)
 	}
-	if got := vp.rect(1, 2, 3, 4); got != image.Rect(80, 180, 240, 340) {
+	if got := vp.Rect(1, 2, 3, 4); got != image.Rect(80, 180, 240, 340) {
 		t.Fatalf("rect(1,2,3,4) = %v, want (80,180)-(240,340)", got)
 	}
-	if got := (elevatorViewport{}).toWorld(f32.Pt(10, 20)); got != (vec2{}) {
+	if got := (scene.Viewport{}).ToWorld(f32.Pt(10, 20)); got != (vec2{}) {
 		t.Fatalf("invalid viewport toWorld = %+v, want zero", got)
 	}
 
 	gtx := elevatorTestGtxAt(time.Time{}, image.Point{})
-	if got := drawElevator(gtx, th, lightElevatorPalette, s.machine, -1, elevatorViewport{}, s.camera.Camera); got.Size != (image.Point{}) {
+	if got := drawElevator(gtx, th, lightElevatorPalette, s.machine, -1, scene.Viewport{}, s.camera.Camera); got.Size != (image.Point{}) {
 		t.Fatalf("zero canvas draw dims = %v", got.Size)
 	}
 	nonzero := elevatorTestGtxAt(time.Time{}, image.Pt(800, 600))

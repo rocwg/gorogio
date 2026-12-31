@@ -15,6 +15,7 @@ import (
 	"gioui.org/op/clip"
 	"gioui.org/unit"
 
+	"github.com/rocwg/gorogio/examples/internal/scene"
 	"github.com/rocwg/gorogio/style"
 )
 
@@ -34,7 +35,7 @@ func renderSpringScene(t *testing.T, s *SpringScene, th *style.Theme, size image
 	if dims.Size != size {
 		t.Fatalf("scene dims = %v, want %v", dims.Size, size)
 	}
-	if !s.viewportValid {
+	if !s.viewport.Valid {
 		t.Fatal("viewport not initialized after render")
 	}
 }
@@ -124,8 +125,8 @@ func TestSpringSceneClockPlayPauseSpeedReset(t *testing.T) {
 	}
 
 	s.cycleSpeed()
-	if s.speed != 2 {
-		t.Fatalf("speed after first cycle = %v, want 2", s.speed)
+	if s.clock.Speed() != 2 {
+		t.Fatalf("speed after first cycle = %v, want 2", s.clock.Speed())
 	}
 	s.Update(springTestGtxAt(t0.Add(50*time.Millisecond), image.Pt(800, 600)))
 	if s.sim.steps != 9 || !almostEqual(s.sim.elapsed, 0.075, 1e-9) {
@@ -136,12 +137,12 @@ func TestSpringSceneClockPlayPauseSpeedReset(t *testing.T) {
 	}
 
 	s.cycleSpeed()
-	if s.speed != 4 {
-		t.Fatalf("speed after second cycle = %v, want 4", s.speed)
+	if s.clock.Speed() != 4 {
+		t.Fatalf("speed after second cycle = %v, want 4", s.clock.Speed())
 	}
 	s.cycleSpeed()
-	if s.speed != 1 {
-		t.Fatalf("speed after third cycle = %v, want 1", s.speed)
+	if s.clock.Speed() != 1 {
+		t.Fatalf("speed after third cycle = %v, want 1", s.clock.Speed())
 	}
 	s.syncButtons()
 	if got := s.speedButton.Text(); got != "速度 1x" {
@@ -166,8 +167,8 @@ func TestSpringSceneClockPlayPauseSpeedReset(t *testing.T) {
 	if !s.sim.isInitial() || s.sim.steps != 0 || s.sim.elapsed != 0 {
 		t.Fatalf("after reset: initial=%v steps=%d elapsed=%v", s.sim.isInitial(), s.sim.steps, s.sim.elapsed)
 	}
-	if s.playing || s.speed != 2 {
-		t.Fatalf("after reset: playing=%v speed=%v, want false/2", s.playing, s.speed)
+	if s.playing || s.clock.Speed() != 2 {
+		t.Fatalf("after reset: playing=%v speed=%v, want false/2", s.playing, s.clock.Speed())
 	}
 	if !s.resetButton.Disabled() {
 		t.Fatal("reset should be disabled again after reset")
@@ -490,7 +491,7 @@ func TestSpringSceneHitTestAfterResizeAndDPI(t *testing.T) {
 		{size: image.Pt(1600, 1200), scale: 2},
 	}
 
-	var prev springViewport
+	var prev scene.Viewport
 	for i, tc := range cases {
 		gtx := layout.Context{
 			Constraints: layout.Exact(tc.size),
@@ -498,7 +499,7 @@ func TestSpringSceneHitTestAfterResizeAndDPI(t *testing.T) {
 			Ops:         new(op.Ops),
 		}
 		s.Element(th)(gtx)
-		if !s.viewportValid {
+		if !s.viewport.Valid {
 			t.Fatalf("case %d: viewport should be valid", i)
 		}
 		if i > 0 && s.viewport == prev {
@@ -556,25 +557,25 @@ func TestSpringSceneThemeZoomAndViewportHelpers(t *testing.T) {
 		t.Fatalf("zoom button reset = %q active=%v", got, s.zoomButton.Active())
 	}
 
-	if vp := fitSpringViewport(image.Point{}); vp.valid {
+	if vp := scene.FitViewport(image.Point{}, springWorldWidth, springWorldHeight); vp.Valid {
 		t.Fatalf("zero canvas viewport should be invalid: %+v", vp)
 	}
-	vp := fitSpringViewport(image.Pt(800, 600))
-	if !vp.valid {
+	vp := scene.FitViewport(image.Pt(800, 600), springWorldWidth, springWorldHeight)
+	if !vp.Valid {
 		t.Fatal("viewport for 800x600 should be valid")
 	}
-	if !almostEqual(vp.scale, 80, 1e-9) || !almostEqual(vp.offset.Y, 20, 1e-9) {
+	if !almostEqual(vp.Scale, 80, 1e-9) || !almostEqual(vp.Offset.Y, 20, 1e-9) {
 		t.Fatalf("viewport fit = %+v, want scale 80 offsetY 20", vp)
 	}
-	point := vp.toContent(vec2{X: 5, Y: 1})
+	point := vp.ToContent(vec2{X: 5, Y: 1})
 	if !almostEqual(float64(point.X), 400, 1e-6) || !almostEqual(float64(point.Y), 100, 1e-6) {
 		t.Fatalf("toContent(5,1) = %v, want (400,100)", point)
 	}
-	back := vp.toWorld(point)
+	back := vp.ToWorld(point)
 	if !almostEqual(back.X, 5, 1e-9) || !almostEqual(back.Y, 1, 1e-9) {
 		t.Fatalf("toWorld roundtrip = %+v, want (5,1)", back)
 	}
-	if got := drawSpringChain(springTestGtxAt(time.Time{}, image.Point{}), lightSpringPalette, s.sim, -1, -1, springViewport{}, s.camera.Camera); got.Size != (image.Point{}) {
+	if got := drawSpringChain(springTestGtxAt(time.Time{}, image.Point{}), lightSpringPalette, s.sim, -1, -1, scene.Viewport{}, s.camera.Camera); got.Size != (image.Point{}) {
 		t.Fatalf("zero canvas draw dims = %v", got.Size)
 	}
 }

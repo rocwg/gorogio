@@ -3,13 +3,10 @@ package main
 import (
 	"fmt"
 	"math"
-	"time"
 
 	"gioui.org/f32"
 	"gioui.org/layout"
-	"gioui.org/op"
 
-	"github.com/rocwg/gorogio/anim"
 	"github.com/rocwg/gorogio/application"
 	"github.com/rocwg/gorogio/canvas"
 	"github.com/rocwg/gorogio/component"
@@ -19,23 +16,16 @@ import (
 	"github.com/rocwg/gorogio/style"
 )
 
-const elevatorMaxFrameDelta = 100 * time.Millisecond
-
-var elevatorSpeedChoices = []float64{1, 2, 4}
-
 var _ application.Scene = (*ElevatorScene)(nil)
 
 // ElevatorScene 是交互式状态机场景：楼层呼叫与开关门事件驱动电梯转移。
 type ElevatorScene struct {
 	machine *elevatorMachine
 
-	now     time.Time
-	last    time.Time
-	speed   float64
+	clock   scene.FrameClock
 	hovered int
 
-	viewport      elevatorViewport
-	viewportValid bool
+	viewport scene.Viewport
 
 	camera canvas.CameraController
 	theme  *style.Theme
@@ -51,7 +41,6 @@ type ElevatorScene struct {
 func NewElevatorScene() *ElevatorScene {
 	s := &ElevatorScene{
 		machine: newElevatorMachine(),
-		speed:   1,
 		hovered: elevatorNoFloor,
 		camera:  canvas.NewCameraController(),
 	}
@@ -71,17 +60,8 @@ func NewElevatorScene() *ElevatorScene {
 
 // Update 推进门与移动计时，并处理控件与画布输入。
 func (s *ElevatorScene) Update(gtx layout.Context) {
-	now := gtx.Now
-	s.now = now
-
-	if !s.last.IsZero() && now.After(s.last) {
-		delta := now.Sub(s.last)
-		if delta > elevatorMaxFrameDelta {
-			delta = elevatorMaxFrameDelta
-		}
-		s.machine.advance(delta.Seconds() * s.speed)
-	}
-	s.last = now
+	delta := s.clock.Tick(gtx.Now)
+	s.machine.advance(delta)
 
 	s.doorButton.Update(gtx)
 	s.speedButton.Update(gtx)
@@ -91,38 +71,24 @@ func (s *ElevatorScene) Update(gtx layout.Context) {
 	s.handleCanvasInput(gtx)
 	s.syncButtons()
 
-	if s.machine.active() {
-		gtx.Execute(op.InvalidateCmd{At: now.Add(anim.FrameInterval)})
-	}
+	scene.RequestFrame(gtx, s.machine.active())
 }
 
 func (s *ElevatorScene) toggleDoor() {
-	if s.machine.doorAction() {
-		s.last = s.now
-	}
+	s.machine.doorAction()
 }
 
 func (s *ElevatorScene) requestFloor(floor int) {
-	if s.machine.request(floor) {
-		s.last = s.now
-	}
+	s.machine.request(floor)
 }
 
 func (s *ElevatorScene) cycleSpeed() {
-	next := elevatorSpeedChoices[0]
-	for _, speed := range elevatorSpeedChoices {
-		if speed > s.speed {
-			next = speed
-			break
-		}
-	}
-	s.speed = next
+	s.clock.CycleSpeed()
 }
 
 func (s *ElevatorScene) reset() {
 	s.machine.reset()
 	s.hovered = elevatorNoFloor
-	s.last = s.now
 }
 
 func (s *ElevatorScene) toggleTheme() {
@@ -139,7 +105,7 @@ func (s *ElevatorScene) syncButtons() {
 		s.doorButton.SetText("开门").SetDisabled(true)
 	}
 	s.speedButton.
-		SetText("速度 " + playback.SpeedText(s.speed)).
+		SetText("速度 " + playback.SpeedText(s.clock.Speed())).
 		SetActive(true)
 	s.resetButton.SetDisabled(s.machine.isInitial())
 	scene.SyncChrome(s.theme, &s.camera, s.themeButton, s.zoomButton)
@@ -156,21 +122,21 @@ func (s *ElevatorScene) handleCanvasInput(gtx layout.Context) {
 }
 
 func (s *ElevatorScene) screenToWorld(screenPos f32.Point) vec2 {
-	if !s.viewportValid {
+	if !s.viewport.Valid {
 		return vec2{}
 	}
-	return s.viewport.toWorld(s.camera.ScreenToWorld(screenPos))
+	return s.viewport.ToWorld(s.camera.ScreenToWorld(screenPos))
 }
 
 func (s *ElevatorScene) worldToScreen(p vec2) f32.Point {
-	if !s.viewportValid {
+	if !s.viewport.Valid {
 		return f32.Point{}
 	}
-	return s.camera.WorldToScreen(s.viewport.toContent(p))
+	return s.camera.WorldToScreen(s.viewport.ToContent(p))
 }
 
 func (s *ElevatorScene) hitTestFloorButton(screenPos f32.Point) int {
-	if !s.viewportValid {
+	if !s.viewport.Valid {
 		return elevatorNoFloor
 	}
 	world := s.screenToWorld(screenPos)
@@ -194,7 +160,7 @@ func (s *ElevatorScene) statsLabels() []string {
 }
 
 func (s *ElevatorScene) statusText() string {
-	speed := playback.SpeedText(s.speed)
+	speed := playback.SpeedText(s.clock.Speed())
 	m := s.machine
 	if m.isInitial() {
 		return "事件驱动状态机 · 点击右侧楼层按钮呼叫电梯，或点击「开门」"
@@ -265,8 +231,11 @@ func (s *ElevatorScene) Element(th *style.Theme) layout.Widget {
 					gtx,
 					&s.camera,
 					func(gtx layout.Context) {
-						s.viewport = fitElevatorViewport(gtx.Constraints.Max)
-						s.viewportValid = s.viewport.valid
+						s.viewport = scene.FitViewport(
+							gtx.Constraints.Max,
+							elevatorWorldWidth,
+							elevatorWorldHeight,
+						)
 					},
 					func(gtx layout.Context) layout.Dimensions {
 						return drawElevator(

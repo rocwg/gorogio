@@ -1,7 +1,6 @@
 package main
 
 import (
-	"image"
 	"image/color"
 	"math"
 
@@ -13,57 +12,10 @@ import (
 
 	"github.com/rocwg/gorogio/canvas"
 	"github.com/rocwg/gorogio/draw"
+	"github.com/rocwg/gorogio/examples/internal/scene"
 	"github.com/rocwg/gorogio/primitive"
 	"github.com/rocwg/gorogio/style"
 )
-
-type springViewport struct {
-	scale  float64
-	offset vec2
-	valid  bool
-}
-
-func fitSpringViewport(size image.Point) springViewport {
-	if size.X <= 0 || size.Y <= 0 {
-		return springViewport{}
-	}
-	scale := math.Min(
-		float64(size.X)/springWorldWidth,
-		float64(size.Y)/springWorldHeight,
-	)
-	if scale <= 0 || math.IsNaN(scale) || math.IsInf(scale, 0) {
-		return springViewport{}
-	}
-	return springViewport{
-		scale: scale,
-		offset: vec2{
-			X: (float64(size.X) - springWorldWidth*scale) / 2,
-			Y: (float64(size.Y) - springWorldHeight*scale) / 2,
-		},
-		valid: true,
-	}
-}
-
-func (vp springViewport) toContent(p vec2) f32.Point {
-	return f32.Pt(
-		float32(p.X*vp.scale+vp.offset.X),
-		float32(p.Y*vp.scale+vp.offset.Y),
-	)
-}
-
-func (vp springViewport) toWorld(p f32.Point) vec2 {
-	if !vp.valid || vp.scale == 0 {
-		return vec2{}
-	}
-	return vec2{
-		X: (float64(p.X) - vp.offset.X) / vp.scale,
-		Y: (float64(p.Y) - vp.offset.Y) / vp.scale,
-	}
-}
-
-func (vp springViewport) px(world float64) float32 {
-	return float32(world * vp.scale)
-}
 
 type springPalette struct {
 	spring color.NRGBA
@@ -107,39 +59,39 @@ func drawSpringChain(
 	pal springPalette,
 	sim *springSimulation,
 	hovered, dragging int,
-	vp springViewport,
+	vp scene.Viewport,
 	cam canvas.Camera,
 ) layout.Dimensions {
 	size := gtx.Constraints.Max
-	if sim == nil || !vp.valid || size.X <= 0 || size.Y <= 0 {
+	if sim == nil || !vp.Valid || size.X <= 0 || size.Y <= 0 {
 		return layout.Dimensions{Size: size}
 	}
 	defer op.Affine(cam.Affine()).Push(gtx.Ops).Pop()
 
-	springWidth := max(float32(1.5), vp.px(0.045))
-	coilAmp := vp.px(0.075)
+	springWidth := max(float32(1.5), vp.Px(0.045))
+	coilAmp := vp.Px(0.075)
 
-	prev := vp.toContent(sim.anchor)
+	prev := vp.ToContent(sim.anchor)
 	for _, body := range sim.bodies {
-		cur := vp.toContent(body.pos)
+		cur := vp.ToContent(body.pos)
 		drawSpringCoil(gtx.Ops, prev, cur, coilAmp, springWidth, pal.spring)
 		prev = cur
 	}
 
-	anchor := vp.toContent(sim.anchor)
-	barHalf := vp.px(0.28)
+	anchor := vp.ToContent(sim.anchor)
+	barHalf := vp.Px(0.28)
 	draw.StrokeLine(
 		gtx.Ops,
 		f32.Pt(anchor.X-barHalf, anchor.Y),
 		f32.Pt(anchor.X+barHalf, anchor.Y),
-		max(float32(2), vp.px(0.065)),
+		max(float32(2), vp.Px(0.065)),
 		pal.anchor,
 	)
-	draw.FillCircle(gtx.Ops, anchor, vp.px(springAnchorRadius), pal.anchor)
+	draw.FillCircle(gtx.Ops, anchor, vp.Px(springAnchorRadius), pal.anchor)
 
 	for i, body := range sim.bodies {
-		center := vp.toContent(body.pos)
-		radius := vp.px(springBodyRadius)
+		center := vp.ToContent(body.pos)
+		radius := vp.Px(springBodyRadius)
 		active := i == hovered || i == dragging
 		col := pal.mass
 		if active {
@@ -150,8 +102,8 @@ func drawSpringChain(
 			draw.StrokeCircle(
 				gtx.Ops,
 				center,
-				radius+max(float32(2), vp.px(0.05)),
-				max(float32(1.5), vp.px(0.025)),
+				radius+max(float32(2), vp.Px(0.05)),
+				max(float32(1.5), vp.Px(0.025)),
 				pal.hover,
 			)
 		}

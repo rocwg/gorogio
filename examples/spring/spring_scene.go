@@ -2,14 +2,11 @@ package main
 
 import (
 	"fmt"
-	"time"
 
 	"gioui.org/f32"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
-	"gioui.org/op"
 
-	"github.com/rocwg/gorogio/anim"
 	"github.com/rocwg/gorogio/application"
 	"github.com/rocwg/gorogio/canvas"
 	"github.com/rocwg/gorogio/component"
@@ -20,13 +17,10 @@ import (
 )
 
 const (
-	springFixedHz       = 120
-	springStepSeconds   = 1.0 / springFixedHz
-	springMaxFrameDelta = 100 * time.Millisecond
-	springNoMass        = -1
+	springFixedHz     = 120
+	springStepSeconds = 1.0 / springFixedHz
+	springNoMass      = -1
 )
-
-var springSpeedChoices = []float64{1, 2, 4}
 
 // 编译期检查
 var _ application.Scene = (*SpringScene)(nil)
@@ -35,18 +29,15 @@ var _ application.Scene = (*SpringScene)(nil)
 type SpringScene struct {
 	sim *springSimulation
 
-	now         time.Time
-	last        time.Time
+	clock       scene.FrameClock
 	accumulator float64
 	playing     bool
-	speed       float64
 
 	hovered    int
 	dragMass   int
 	dragOffset vec2
 
-	viewport      springViewport
-	viewportValid bool
+	viewport scene.Viewport
 
 	camera canvas.CameraController
 	theme  *style.Theme
@@ -62,7 +53,6 @@ type SpringScene struct {
 func NewSpringScene() *SpringScene {
 	s := &SpringScene{
 		sim:      newSpringSimulation(),
-		speed:    1,
 		hovered:  springNoMass,
 		dragMass: springNoMass,
 		camera:   canvas.NewCameraController(),
@@ -83,17 +73,10 @@ func NewSpringScene() *SpringScene {
 
 // Update 每帧推进连续模拟并处理控件与画布输入。
 func (s *SpringScene) Update(gtx layout.Context) {
-	now := gtx.Now
-	s.now = now
-
-	if s.playing && !s.last.IsZero() && now.After(s.last) {
-		delta := now.Sub(s.last)
-		if delta > springMaxFrameDelta {
-			delta = springMaxFrameDelta
-		}
+	delta := s.clock.Tick(gtx.Now)
+	if s.playing {
 		s.advance(delta)
 	}
-	s.last = now
 
 	s.playButton.Update(gtx)
 	s.speedButton.Update(gtx)
@@ -103,16 +86,14 @@ func (s *SpringScene) Update(gtx layout.Context) {
 	s.handleCanvasInput(gtx)
 	s.syncButtons()
 
-	if s.playing {
-		gtx.Execute(op.InvalidateCmd{At: now.Add(anim.FrameInterval)})
-	}
+	scene.RequestFrame(gtx, s.playing)
 }
 
-func (s *SpringScene) advance(delta time.Duration) {
+func (s *SpringScene) advance(delta float64) {
 	if delta <= 0 {
 		return
 	}
-	s.accumulator += delta.Seconds() * s.speed
+	s.accumulator += delta
 	for s.accumulator >= springStepSeconds {
 		s.sim.step(springStepSeconds)
 		s.accumulator -= springStepSeconds
@@ -125,18 +106,10 @@ func (s *SpringScene) togglePlay() {
 		return
 	}
 	s.playing = true
-	s.last = s.now
 }
 
 func (s *SpringScene) cycleSpeed() {
-	next := springSpeedChoices[0]
-	for _, speed := range springSpeedChoices {
-		if speed > s.speed {
-			next = speed
-			break
-		}
-	}
-	s.speed = next
+	s.clock.CycleSpeed()
 }
 
 func (s *SpringScene) reset() {
@@ -146,7 +119,6 @@ func (s *SpringScene) reset() {
 	s.hovered = springNoMass
 	s.dragMass = springNoMass
 	s.dragOffset = vec2{}
-	s.last = s.now
 }
 
 func (s *SpringScene) toggleTheme() {
@@ -160,7 +132,7 @@ func (s *SpringScene) syncButtons() {
 		s.playButton.SetText("播放")
 	}
 	s.speedButton.
-		SetText("速度 " + playback.SpeedText(s.speed)).
+		SetText("速度 " + playback.SpeedText(s.clock.Speed())).
 		SetActive(true)
 	s.resetButton.SetDisabled(!s.playing && s.sim.isInitial())
 	scene.SyncChrome(s.theme, &s.camera, s.themeButton, s.zoomButton)
@@ -217,7 +189,7 @@ func (s *SpringScene) handlePointerEvent(pe pointer.Event) {
 			s.dragMass = index
 			s.hovered = index
 			world := s.screenToWorld(pe.Position)
-			s.dragOffset = s.sim.bodies[index].pos.sub(world)
+			s.dragOffset = s.sim.bodies[index].pos.Sub(world)
 			s.sim.pin(index, s.sim.bodies[index].pos)
 			return
 		}
@@ -260,7 +232,7 @@ func (s *SpringScene) dragTo(screenPos f32.Point) {
 	if s.dragMass == springNoMass {
 		return
 	}
-	world := s.screenToWorld(screenPos).add(s.dragOffset)
+	world := s.screenToWorld(screenPos).Add(s.dragOffset)
 	s.sim.movePinned(clampSpringPosition(world))
 }
 
@@ -273,29 +245,29 @@ func (s *SpringScene) updateHover(screenPos f32.Point) {
 }
 
 func (s *SpringScene) screenToWorld(screenPos f32.Point) vec2 {
-	if !s.viewportValid {
+	if !s.viewport.Valid {
 		return vec2{}
 	}
-	return s.viewport.toWorld(s.camera.ScreenToWorld(screenPos))
+	return s.viewport.ToWorld(s.camera.ScreenToWorld(screenPos))
 }
 
 func (s *SpringScene) worldToScreen(p vec2) f32.Point {
-	if !s.viewportValid {
+	if !s.viewport.Valid {
 		return f32.Point{}
 	}
-	return s.camera.WorldToScreen(s.viewport.toContent(p))
+	return s.camera.WorldToScreen(s.viewport.ToContent(p))
 }
 
 func (s *SpringScene) hitTestMass(screenPos f32.Point) int {
-	if !s.viewportValid {
+	if !s.viewport.Valid {
 		return springNoMass
 	}
 	world := s.screenToWorld(screenPos)
 	hit := springNoMass
 	best := springHitRadius * springHitRadius
 	for i := range s.sim.bodies {
-		delta := s.sim.bodies[i].pos.sub(world)
-		dist2 := delta.dot(delta)
+		delta := s.sim.bodies[i].pos.Sub(world)
+		dist2 := delta.Dot(delta)
 		if dist2 <= best {
 			best = dist2
 			hit = i
@@ -336,7 +308,7 @@ func (s *SpringScene) statsLabels() []string {
 }
 
 func (s *SpringScene) statusText() string {
-	speed := playback.SpeedText(s.speed)
+	speed := playback.SpeedText(s.clock.Speed())
 	if s.dragMass != springNoMass {
 		return fmt.Sprintf(
 			"拖动质点 #%d · 模拟时间 %.2fs · 速度 %s，松手后继续",
@@ -414,8 +386,11 @@ func (s *SpringScene) Element(th *style.Theme) layout.Widget {
 					gtx,
 					&s.camera,
 					func(gtx layout.Context) {
-						s.viewport = fitSpringViewport(gtx.Constraints.Max)
-						s.viewportValid = s.viewport.valid
+						s.viewport = scene.FitViewport(
+							gtx.Constraints.Max,
+							springWorldWidth,
+							springWorldHeight,
+						)
 					},
 					func(gtx layout.Context) layout.Dimensions {
 						return drawSpringChain(

@@ -4,7 +4,7 @@
 
 `playback.Player` 只服务于「有限步骤序列 + 可定位时间轴」的回放：算法步骤、寻路轨迹、图最短路展开、生命游戏有限代。
 
-连续模拟与事件驱动状态机不接入 `playback.Player`：`examples/spring` 使用独立时钟与固定步长积分，只复用 `playback.SpeedText`；`examples/elevator` 由楼层呼叫与开关门事件驱动状态转移，按帧推进移动与门行程，没有固定步骤序列或时间轴。
+连续模拟与事件驱动状态机不接入 `playback.Player`：`examples/spring` 使用独立时钟与固定步长积分；`examples/elevator` 由楼层呼叫与开关门事件驱动状态转移，按帧推进移动与门行程，没有固定步骤序列或时间轴。两者共用 `examples/internal/scene` 的有界帧时钟与适配视口，仅使用 `playback.SpeedText` 格式化倍速展示。
 
 ## 对照
 
@@ -22,13 +22,15 @@
 - `application.Scene` 生命周期
 - `scene.Page`、`scene.CanvasArea`、`scene.SyncChrome`、`scene.ToggleTheme`
 - `scene.CanvasInput`（电梯场景：点击楼层、悬停高亮、相机缩放/平移直接委托控制器）
+- `scene.FrameClock`（100ms 帧间隔上限与 1/2/4x 倍速循环）与 `scene.RequestFrame` 重绘调度
+- `scene.Viewport`、`scene.FitViewport`、`scene.Vec2`（世界坐标等比适配居中、世界/内容坐标换算、像素长度与矩形取整）
 - `canvas.CameraController` 相机缩放、平移与坐标换算
 - `draw` 图元、`primitive.Legend/Caption/Chips`、`style.Theme`
 - `playback.SpeedText`（纯展示格式化，不依赖 `Player`）
 
-## 暂不抽取连续模拟公共包
+## 连续模拟与实时场景的抽取边界
 
-`examples/spring` 内的 `springSimulation`、固定步长时钟与适配视口暂不提升为库 API：当前只有 1 个连续模拟消费者，无法判断哪些部分会被第二个场景复用。先留在示例，等出现第二个连续或实时场景再复盘。
+`examples/spring` 的 `springSimulation` 与 `examples/elevator` 的 `elevatorMachine` 是示例领域逻辑，留在各自示例。两个非回放场景重复的有界帧时钟、倍速循环、重绘调度与适配视口已抽到 `examples/internal/scene`，暂不提升到公共库：当前只有两个示例消费者；且 `canvas.Viewport`/`canvas.FitViewport` 已被柱状图占用，语义不同，不能直接复用。等出现第三个非回放场景后再评估是否提升到 `anim`/`canvas` 公共 API。
 
 ## `scene.Page` 的适配观察
 

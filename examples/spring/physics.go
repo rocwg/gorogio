@@ -1,6 +1,10 @@
 package main
 
-import "math"
+import (
+	"math"
+
+	"github.com/rocwg/gorogio/examples/internal/scene"
+)
 
 const (
 	springWorldWidth   = 10.0
@@ -18,30 +22,7 @@ const (
 	springAnchorY      = 1.0
 )
 
-type vec2 struct {
-	X float64
-	Y float64
-}
-
-func (v vec2) add(o vec2) vec2 {
-	return vec2{X: v.X + o.X, Y: v.Y + o.Y}
-}
-
-func (v vec2) sub(o vec2) vec2 {
-	return vec2{X: v.X - o.X, Y: v.Y - o.Y}
-}
-
-func (v vec2) mul(s float64) vec2 {
-	return vec2{X: v.X * s, Y: v.Y * s}
-}
-
-func (v vec2) dot(o vec2) float64 {
-	return v.X*o.X + v.Y*o.Y
-}
-
-func (v vec2) length() float64 {
-	return math.Hypot(v.X, v.Y)
-}
+type vec2 = scene.Vec2
 
 type mass struct {
 	pos vec2
@@ -131,7 +112,7 @@ func (sim *springSimulation) step(dt float64) {
 		if i == sim.pinned {
 			continue
 		}
-		sim.forces[i] = sim.forces[i].add(gravity)
+		sim.forces[i] = sim.forces[i].Add(gravity)
 	}
 
 	prevPos := sim.anchor
@@ -139,19 +120,19 @@ func (sim *springSimulation) step(dt float64) {
 	prevIndex := -1
 	for i := range sim.bodies {
 		body := &sim.bodies[i]
-		delta := body.pos.sub(prevPos)
-		length := delta.length()
+		delta := body.pos.Sub(prevPos)
+		length := delta.Length()
 		if length > 1e-9 {
-			dir := delta.mul(1 / length)
+			dir := delta.Mul(1 / length)
 			extension := length - springRestLength
-			relVel := body.vel.sub(prevVel).dot(dir)
+			relVel := body.vel.Sub(prevVel).Dot(dir)
 			tension := springStiffness*extension + springDamping*relVel
-			force := dir.mul(tension)
+			force := dir.Mul(tension)
 			if i != sim.pinned {
-				sim.forces[i] = sim.forces[i].sub(force)
+				sim.forces[i] = sim.forces[i].Sub(force)
 			}
 			if prevIndex >= 0 && prevIndex != sim.pinned {
-				sim.forces[prevIndex] = sim.forces[prevIndex].add(force)
+				sim.forces[prevIndex] = sim.forces[prevIndex].Add(force)
 			}
 		}
 		prevPos = body.pos
@@ -166,8 +147,8 @@ func (sim *springSimulation) step(dt float64) {
 			continue
 		}
 		body := &sim.bodies[i]
-		body.vel = body.vel.add(sim.forces[i].mul(dt)).mul(drag)
-		body.pos = body.pos.add(body.vel.mul(dt))
+		body.vel = body.vel.Add(sim.forces[i].Mul(dt)).Mul(drag)
+		body.pos = body.pos.Add(body.vel.Mul(dt))
 	}
 
 	sim.elapsed += dt
@@ -176,11 +157,11 @@ func (sim *springSimulation) step(dt float64) {
 
 func (sim *springSimulation) energies() (kinetic, potential float64) {
 	for _, body := range sim.bodies {
-		kinetic += 0.5 * body.vel.dot(body.vel)
+		kinetic += 0.5 * body.vel.Dot(body.vel)
 	}
 	prev := sim.anchor
 	for _, body := range sim.bodies {
-		extension := body.pos.sub(prev).length() - springRestLength
+		extension := body.pos.Sub(prev).Length() - springRestLength
 		potential += 0.5 * springStiffness * extension * extension
 		prev = body.pos
 	}
