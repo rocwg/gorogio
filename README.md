@@ -40,6 +40,7 @@ go run ./examples/demo       # 容器、修饰器、图元与主题组合
 go run ./examples/algo       # 算法可视化（冒泡 / 插入 / 选择排序，时间轴回看）
 go run ./examples/maze       # 迷宫寻路可视化（BFS，网格编辑与时间轴回看）
 go run ./examples/dijkstra   # 图最短路可视化（Dijkstra，加权图回放与起终点编辑）
+go run ./examples/life       # 生命游戏可视化（Conway's Game of Life，有限代回放与格子编辑）
 ```
 
 构建与检查：
