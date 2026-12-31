@@ -36,8 +36,8 @@ func Run() {
 func runWindow(
 	w *app.Window,
 ) error {
-	page := NewHelloPage()
-	gorogioApp := application.New(page)
+	screen := NewHelloScreen()
+	gorogioApp := application.New(screen)
 
 	var ops op.Ops
 

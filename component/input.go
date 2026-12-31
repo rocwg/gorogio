@@ -28,6 +28,9 @@ type Input struct {
 	hint string
 }
 
+// 编译期检查
+var _ Component = (*Input)(nil)
+
 // NewInput 创建输入框
 func NewInput(hint string) *Input {
 	return &Input{

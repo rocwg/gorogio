@@ -29,6 +29,9 @@ type Button struct {
 	onClick func()
 }
 
+// 编译期检查
+var _ Component = (*Button)(nil)
+
 // NewButton
 //
 // 创建 Button。

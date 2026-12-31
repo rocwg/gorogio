@@ -22,6 +22,9 @@ type Counter struct {
 	reset     *Button
 }
 
+// 编译期检查
+var _ Component = (*Counter)(nil)
+
 func NewCounter() *Counter {
 
 	counter := &Counter{}

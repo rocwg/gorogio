@@ -2,6 +2,7 @@ package component
 
 import (
 	"gioui.org/layout"
+
 	"github.com/rocwg/gorogio/container"
 	"github.com/rocwg/gorogio/primitive"
 	"github.com/rocwg/gorogio/style"
@@ -11,6 +12,9 @@ type FormField struct {
 	label string
 	input *Input
 }
+
+// 编译期检查
+var _ Component = (*FormField)(nil)
 
 func NewFormField(label string, hint string) *FormField {
 	return &FormField{

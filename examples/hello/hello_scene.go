@@ -18,7 +18,7 @@ import (
 // 编译直接失败。
 var _ application.Scene = (*HelloScreen)(nil)
 
-// HelloPage
+// HelloScreen
 //
 // 页面对象。
 //
@@ -32,10 +32,10 @@ type HelloScreen struct {
 	Counter *component.Counter
 }
 
-// NewHelloPage
+// NewHelloScreen
 //
 // 创建页面。
-func NewHelloPage() *HelloScreen {
+func NewHelloScreen() *HelloScreen {
 
 	return &HelloScreen{
 		Counter: component.NewCounter(),
@@ -44,7 +44,7 @@ func NewHelloPage() *HelloScreen {
 
 // Update
 //
-// 生命周期: Application -> Page.Update()
+// 生命周期: Application -> Scene.Update()
 //
 // 处理输入事件。
 func (h *HelloScreen) Update(
@@ -90,7 +90,7 @@ func (h *HelloScreen) build(
 
 // Element
 //
-// Page 对外暴露的 UI Element。
+// Scene 对外暴露的 UI Element。
 //
 // 注意:
 //

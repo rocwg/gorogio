@@ -2,24 +2,20 @@
 
 Layer:
 
-Application
+Application (`application/`)
 
 ↓
 
-Pattern
+Component (`component/`)
 
 ↓
 
-Component
+Layout & Visual (`container/`、`modifier/`、`primitive/`)
 
 ↓
 
-Theme / State
+Theme (`style/`)
 
 ↓
 
-Core
-
-↓
-
-Gio
+Gio (`gioui.org`)

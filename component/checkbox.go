@@ -20,6 +20,9 @@ type Checkbox struct {
 	label string
 }
 
+// 编译期检查
+var _ Component = (*Checkbox)(nil)
+
 // NewCheckbox
 func NewCheckbox(
 	label string,

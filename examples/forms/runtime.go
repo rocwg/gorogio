@@ -28,8 +28,8 @@ func Run() {
 func runWindow(
 	w *app.Window,
 ) error {
-	page := NewFormScreen()
-	gorogioApp := application.New(page)
+	screen := NewFormScreen()
+	gorogioApp := application.New(screen)
 
 	var ops op.Ops
 
