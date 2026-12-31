@@ -7,6 +7,8 @@ import (
 
 	"gioui.org/layout"
 	"gioui.org/op"
+	"gioui.org/op/clip"
+	"gioui.org/op/paint"
 	"gioui.org/unit"
 	"gioui.org/widget/material"
 
@@ -19,7 +21,11 @@ import (
 const (
 	barGapDp            = unit.Dp(2)
 	labelSpaceDp        = unit.Dp(22)
+	markerBandDp        = unit.Dp(16)
 	barLabelSize        = unit.Sp(10)
+	barMarkerSize       = unit.Sp(9)
+	barMarkerPadDp      = unit.Dp(2)
+	barMarkerFallbackDp = unit.Dp(4)
 	barLabelFullWidthDp = unit.Dp(24)
 	barLabelPitchDp     = unit.Dp(22)
 )
@@ -59,12 +65,21 @@ func fitBarsViewport(gtx layout.Context, values []int) (canvas.Viewport, bool) {
 		return canvas.Viewport{}, false
 	}
 
-	labelSpace := gtx.Dp(labelSpaceDp)
-	if labelSpace > size.Y/3 {
-		labelSpace = size.Y / 3
+	markerBand := gtx.Dp(markerBandDp)
+	if markerBand > size.Y/4 {
+		markerBand = size.Y / 4
+	}
+	bottom := size.Y - markerBand
+	if bottom <= 0 {
+		return canvas.Viewport{}, false
 	}
 
-	bounds := image.Rect(0, labelSpace, size.X, size.Y)
+	labelSpace := gtx.Dp(labelSpaceDp)
+	if labelSpace > bottom/3 {
+		labelSpace = bottom / 3
+	}
+
+	bounds := image.Rect(0, labelSpace, size.X, bottom)
 	if bounds.Dy() <= 0 {
 		return canvas.Viewport{}, false
 	}
@@ -125,9 +140,121 @@ func drawBars(
 		rectB := vp.BarRectAt(posToI, view.values[swap.i])
 		draw.FillRect(gtx.Ops, rectB, barColorAt(swap.i, view))
 		drawBarLabel(gtx, th, view.values[swap.i], rectB)
+
+		if label := barMarkerLabel(swap.i, view); label != "" {
+			drawBarMarker(gtx, th, vp, rectCenterX(rectA), label, view.last.Kind)
+		}
+		if label := barMarkerLabel(swap.j, view); label != "" && swap.j != swap.i {
+			drawBarMarker(gtx, th, vp, rectCenterX(rectB), label, view.last.Kind)
+		}
+	} else if view.hasLast {
+		i, j := view.last.I, view.last.J
+		if label := barMarkerLabel(i, view); label != "" {
+			rect := vp.BarRectAt(float32(i), view.values[i])
+			drawBarMarker(gtx, th, vp, rectCenterX(rect), label, view.last.Kind)
+		}
+		if label := barMarkerLabel(j, view); label != "" && j != i {
+			rect := vp.BarRectAt(float32(j), view.values[j])
+			drawBarMarker(gtx, th, vp, rectCenterX(rect), label, view.last.Kind)
+		}
 	}
 
 	return layout.Dimensions{Size: size}
+}
+
+func rectCenterX(rect image.Rectangle) int {
+	return rect.Min.X + rect.Dx()/2
+}
+
+func barMarkerLabel(index int, view barView) string {
+	if !view.hasLast || index < 0 || index >= len(view.values) {
+		return ""
+	}
+	if index != view.last.I && index != view.last.J {
+		return ""
+	}
+	switch view.last.Kind {
+	case Compare:
+		return "比较"
+	case Swap:
+		return "交换"
+	default:
+		return ""
+	}
+}
+
+func barMarkerColors(th *style.Theme, kind StepKind) (background, foreground color.NRGBA) {
+	switch kind {
+	case Compare:
+		return barCompareColor, th.Palette.Text
+	case Swap:
+		return barSwapColor, th.Palette.PrimaryForeground
+	default:
+		return barColor, th.Palette.Text
+	}
+}
+
+func drawBarMarker(
+	gtx layout.Context,
+	th *style.Theme,
+	vp canvas.Viewport,
+	centerX int,
+	label string,
+	kind StepKind,
+) {
+	band := gtx.Constraints.Max.Y - vp.Bounds.Max.Y
+	if band <= 0 {
+		return
+	}
+
+	background, foreground := barMarkerColors(th, kind)
+	text := material.Label(th.Material, barMarkerSize, label)
+	text.MaxLines = 1
+	text.Color = foreground
+
+	measureGtx := gtx
+	measureGtx.Constraints = layout.Constraints{
+		Max: image.Pt(gtx.Constraints.Max.X, gtx.Constraints.Max.Y),
+	}
+
+	macro := op.Record(gtx.Ops)
+	dims := text.Layout(measureGtx)
+	call := macro.Stop()
+
+	padX := gtx.Dp(barMarkerPadDp)
+	pillWidth := dims.Size.X + 2*padX
+	pillHeight := dims.Size.Y + gtx.Dp(unit.Dp(2))
+	pitch := vp.BarWidth + vp.Gap
+
+	if pillWidth <= pitch && pillHeight <= band {
+		x := centerX - pillWidth/2
+		y := vp.Bounds.Max.Y + (band-pillHeight)/2
+		pill := clip.UniformRRect(image.Rect(x, y, x+pillWidth, y+pillHeight), pillHeight/2).Push(gtx.Ops)
+		paint.Fill(gtx.Ops, background)
+		offset := op.Offset(image.Pt(x+padX, y+(pillHeight-dims.Size.Y)/2)).Push(gtx.Ops)
+		call.Add(gtx.Ops)
+		offset.Pop()
+		pill.Pop()
+		return
+	}
+
+	dotSize := gtx.Dp(barMarkerFallbackDp)
+	if dotSize > band {
+		dotSize = band
+	}
+	if pitch > 0 && dotSize > pitch {
+		dotSize = pitch
+	}
+	if dotSize < 1 {
+		return
+	}
+	x := centerX - dotSize/2
+	y := vp.Bounds.Max.Y + (band-dotSize)/2
+	draw.FillRect(
+		gtx.Ops,
+		image.Rect(x, y, x+dotSize, y+dotSize),
+		background,
+	)
 }
 
 func labelStride(gtx layout.Context, vp canvas.Viewport, barCount int) int {

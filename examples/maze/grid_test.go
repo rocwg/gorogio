@@ -2,6 +2,7 @@ package main
 
 import (
 	"image"
+	"image/color"
 	"testing"
 	"time"
 
@@ -162,6 +163,30 @@ func TestCellColorAtPriority(t *testing.T) {
 	view.visited[3] = true
 	if cellColorAt(3, view) != mazeVisitedColor {
 		t.Fatal("visited cell color mismatch")
+	}
+}
+
+func TestMazeLegendItems(t *testing.T) {
+	items := mazeLegendItems()
+	want := []struct {
+		label string
+		col   color.NRGBA
+	}{
+		{label: "起点", col: mazeStartColor},
+		{label: "终点", col: mazeEndColor},
+		{label: "墙壁", col: mazeWallColor},
+		{label: "边界", col: mazeFrontierColor},
+		{label: "已访问", col: mazeVisitedColor},
+		{label: "路径", col: mazePathColor},
+		{label: "空地", col: mazeEmptyColor},
+	}
+	if len(items) != len(want) {
+		t.Fatalf("legend items = %d, want %d", len(items), len(want))
+	}
+	for i, tc := range want {
+		if items[i].Label != tc.label || items[i].Color != tc.col {
+			t.Fatalf("legend[%d] = %q/%v, want %q/%v", i, items[i].Label, items[i].Color, tc.label, tc.col)
+		}
 	}
 }
 

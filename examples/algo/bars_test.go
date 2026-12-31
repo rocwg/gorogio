@@ -44,6 +44,95 @@ func TestDrawBarsAdaptsToSizeAndDPI(t *testing.T) {
 	}
 }
 
+func TestFitBarsViewportReservesMarkerBand(t *testing.T) {
+	gtx := layout.Context{
+		Constraints: layout.Exact(image.Pt(300, 200)),
+		Metric:      unit.Metric{PxPerDp: 1, PxPerSp: 1},
+	}
+	values := []int{5, 1, 4, 2, 3}
+	vp, ok := fitBarsViewport(gtx, values)
+	if !ok {
+		t.Fatal("viewport should be valid")
+	}
+	if want := 200 - gtx.Dp(markerBandDp); vp.Bounds.Max.Y != want {
+		t.Fatalf("viewport bottom = %d, want %d", vp.Bounds.Max.Y, want)
+	}
+	if vp.Bounds.Dy() <= 0 {
+		t.Fatalf("viewport height = %d, want positive", vp.Bounds.Dy())
+	}
+}
+
+func TestBarMarkerLabel(t *testing.T) {
+	view := barView{
+		values:  []int{3, 1, 2},
+		hasLast: true,
+		last:    Step{Kind: Compare, I: 0, J: 2},
+	}
+	if got := barMarkerLabel(0, view); got != "比较" {
+		t.Fatalf("compare marker = %q, want 比较", got)
+	}
+	if got := barMarkerLabel(2, view); got != "比较" {
+		t.Fatalf("compare marker for J = %q, want 比较", got)
+	}
+	if got := barMarkerLabel(1, view); got != "" {
+		t.Fatalf("uninvolved marker = %q, want empty", got)
+	}
+	if got := barMarkerLabel(3, view); got != "" {
+		t.Fatalf("invalid marker = %q, want empty", got)
+	}
+
+	view.last = Step{Kind: Swap, I: 0, J: 1}
+	if got := barMarkerLabel(1, view); got != "交换" {
+		t.Fatalf("swap marker = %q, want 交换", got)
+	}
+
+	view.last = Step{Kind: MarkSorted, I: 0}
+	if got := barMarkerLabel(0, view); got != "" {
+		t.Fatalf("mark-sorted marker = %q, want empty", got)
+	}
+
+	view.hasLast = false
+	view.last = Step{Kind: Compare, I: 0, J: 1}
+	if got := barMarkerLabel(0, view); got != "" {
+		t.Fatalf("marker without last step = %q, want empty", got)
+	}
+}
+
+func TestDrawBarsMarkersAtNarrowSize(t *testing.T) {
+	th := style.NewTheme()
+	values := make([]int, 50)
+	for i := range values {
+		values[i] = i + 1
+	}
+	sorted := make([]bool, len(values))
+
+	for _, kind := range []StepKind{Compare, Swap} {
+		for _, scale := range []float32{1, 2} {
+			size := image.Pt(int(300*scale), int(120*scale))
+			gtx := layout.Context{
+				Constraints: layout.Exact(size),
+				Metric:      unit.Metric{PxPerDp: scale, PxPerSp: scale},
+				Ops:         new(op.Ops),
+			}
+			dims := drawBars(
+				gtx,
+				th,
+				barView{
+					values:   values,
+					sorted:   sorted,
+					last:     Step{Kind: kind, I: 0, J: 49},
+					hasLast:  true,
+					hovered:  canvas.NoBar,
+					selected: canvas.NoBar,
+				},
+			)
+			if dims.Size != size {
+				t.Fatalf("kind %v scale %v: size = %v, want %v", kind, scale, dims.Size, size)
+			}
+		}
+	}
+}
+
 func TestDrawBarsSwapAnimationRenders(t *testing.T) {
 	th := style.NewTheme()
 	values := []int{1, 2}

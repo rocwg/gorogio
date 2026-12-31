@@ -2,6 +2,7 @@ package primitive
 
 import (
 	"image"
+	"image/color"
 	"testing"
 
 	"gioui.org/layout"
@@ -54,6 +55,32 @@ func TestVerticalDivider(t *testing.T) {
 	want = image.Pt(1, 12)
 	if dims.Size != want {
 		t.Fatalf("clamped VerticalDivider size = %v, want %v", dims.Size, want)
+	}
+}
+
+func TestSwatch(t *testing.T) {
+	th := style.NewTheme()
+
+	dims := Swatch(th, color.NRGBA{R: 1, G: 2, B: 3, A: 255})(testGtx(40, 40, 1))
+	if want := image.Pt(10, 10); dims.Size != want {
+		t.Fatalf("Swatch size = %v, want %v", dims.Size, want)
+	}
+
+	dims = Swatch(th, color.NRGBA{R: 1, G: 2, B: 3, A: 255})(testGtx(40, 40, 2))
+	if want := image.Pt(20, 20); dims.Size != want {
+		t.Fatalf("Swatch size at 2x = %v, want %v", dims.Size, want)
+	}
+}
+
+func TestLegend(t *testing.T) {
+	th := style.NewTheme()
+
+	dims := Legend(th, []LegendItem{
+		{Color: color.NRGBA{R: 0, G: 0x89, B: 0x7B, A: 255}, Label: "起点"},
+		{Color: color.NRGBA{R: 0xE5, G: 0x39, B: 0x35, A: 255}, Label: "终点"},
+	})(testGtx(300, 40, 1))
+	if dims.Size.X <= 0 || dims.Size.Y <= 0 {
+		t.Fatalf("Legend size = %v, want positive", dims.Size)
 	}
 }
 

@@ -577,12 +577,31 @@ func TestMazeSceneInspectText(t *testing.T) {
 		Source:   pointer.Mouse,
 		Position: cellCenter(t, s, 0),
 	})
-	if got := s.inspectText(); got != "编辑：墙体（点击切换） · 悬停 (0,0) 起点" {
+	if got := s.inspectText(); got != "编辑：墙体（点击切换） · 悬停 (0,0) 起点 · 起点不可改为墙体" {
 		t.Fatalf("inspectText = %q", got)
 	}
 
+	s.handlePointerEvent(pointer.Event{
+		Kind:     pointer.Move,
+		Source:   pointer.Mouse,
+		Position: cellCenter(t, s, 2),
+	})
+	if got := s.inspectText(); got != "编辑：墙体（点击切换） · 悬停 (2,0) 空地 · 点击添加墙体" {
+		t.Fatalf("inspectText over empty cell in wall mode = %q", got)
+	}
+	s.walls[2] = true
+	if got := s.inspectText(); got != "编辑：墙体（点击切换） · 悬停 (2,0) 墙壁 · 点击移除墙体" {
+		t.Fatalf("inspectText over wall in wall mode = %q", got)
+	}
+	s.walls[2] = false
+
 	s.setEditMode(editEnd)
-	if got := s.inspectText(); got != "编辑：终点（点击移动） · 悬停 (0,0) 起点" {
+	s.handlePointerEvent(pointer.Event{
+		Kind:     pointer.Move,
+		Source:   pointer.Mouse,
+		Position: cellCenter(t, s, 0),
+	})
+	if got := s.inspectText(); got != "编辑：终点（点击移动） · 悬停 (0,0) 起点 · 起点不可设为终点" {
 		t.Fatalf("inspectText in end mode = %q", got)
 	}
 	s.handlePointerEvent(pointer.Event{
@@ -590,9 +609,14 @@ func TestMazeSceneInspectText(t *testing.T) {
 		Source:   pointer.Mouse,
 		Position: cellCenter(t, s, 2),
 	})
-	if got := s.inspectText(); got != "编辑：终点（点击移动） · 悬停 (2,0) 空地" {
+	if got := s.inspectText(); got != "编辑：终点（点击移动） · 悬停 (2,0) 空地 · 点击设为终点" {
 		t.Fatalf("inspectText over empty cell = %q", got)
 	}
+	s.walls[2] = true
+	if got := s.inspectText(); got != "编辑：终点（点击移动） · 悬停 (2,0) 墙壁 · 点击清除墙体并设为终点" {
+		t.Fatalf("inspectText over wall in end mode = %q", got)
+	}
+	s.walls[2] = false
 	s.handlePointerEvent(pointer.Event{Kind: pointer.Leave})
 	if got := s.inspectText(); got != "编辑：终点（点击移动）" {
 		t.Fatalf("inspectText after Leave = %q", got)

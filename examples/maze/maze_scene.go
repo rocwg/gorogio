@@ -435,11 +435,52 @@ func (s *MazeScene) inspectText() string {
 		return text
 	}
 	return fmt.Sprintf(
-		"%s · 悬停 %s %s",
+		"%s · 悬停 %s %s · %s",
 		text,
 		cellLabel(s.hovered),
 		s.cellStateText(s.hovered),
+		s.cellActionHint(s.hovered),
 	)
+}
+
+func (s *MazeScene) cellActionHint(index int) string {
+	switch s.mode {
+	case editWall:
+		switch {
+		case index == s.start:
+			return "起点不可改为墙体"
+		case index == s.end:
+			return "终点不可改为墙体"
+		case s.walls[index]:
+			return "点击移除墙体"
+		default:
+			return "点击添加墙体"
+		}
+	case editStart:
+		switch {
+		case index == s.start:
+			return "当前起点"
+		case index == s.end:
+			return "终点不可设为起点"
+		case s.walls[index]:
+			return "点击清除墙体并设为起点"
+		default:
+			return "点击设为起点"
+		}
+	case editEnd:
+		switch {
+		case index == s.end:
+			return "当前终点"
+		case index == s.start:
+			return "起点不可设为终点"
+		case s.walls[index]:
+			return "点击清除墙体并设为终点"
+		default:
+			return "点击设为终点"
+		}
+	default:
+		return ""
+	}
 }
 
 func (s *MazeScene) cellStateText(index int) string {
@@ -458,6 +499,18 @@ func (s *MazeScene) cellStateText(index int) string {
 		return "边界"
 	default:
 		return "空地"
+	}
+}
+
+func mazeLegendItems() []primitive.LegendItem {
+	return []primitive.LegendItem{
+		{Color: mazeStartColor, Label: "起点"},
+		{Color: mazeEndColor, Label: "终点"},
+		{Color: mazeWallColor, Label: "墙壁"},
+		{Color: mazeFrontierColor, Label: "边界"},
+		{Color: mazeVisitedColor, Label: "已访问"},
+		{Color: mazePathColor, Label: "路径"},
+		{Color: mazeEmptyColor, Label: "空地"},
 	}
 }
 
@@ -556,7 +609,9 @@ func (s *MazeScene) Element(th *style.Theme) layout.Widget {
 				layout.Rigid(primitive.Body(th, s.statusText())),
 				layout.Rigid(container.VerticalSpace(4)),
 				layout.Rigid(primitive.Caption(th, s.inspectText())),
-				layout.Rigid(container.VerticalSpace(12)),
+				layout.Rigid(container.VerticalSpace(8)),
+				layout.Rigid(primitive.Legend(th, mazeLegendItems())),
+				layout.Rigid(container.VerticalSpace(8)),
 				layout.Flexed(
 					1,
 					func(gtx layout.Context) layout.Dimensions {
