@@ -1,133 +1,51 @@
 # gorogio
 
-## 项目目的
+基于 [Gio](https://gioui.org) 的个人 GUI 工程资产库。
 
-gorogio 是一个 **Go + Gio 的最小实验场**，用于训练“可推理 GUI 世界”的能力。
+目标：在 Gio 之上逐步积累可复用的布局、组件与画布能力，形成长期可维护的个人 GUI 资产，而不是建设庞大的组件库。
 
-- **核心目标**：学习即时模式 GUI（Immediate Mode UI）思维
-- **适合人群**：Go 开发者、想理解 GUI 事件/状态循环的人
-- **实验性质**：不追求控件丰富度或商业级产品，可随意重构和扩展
+## 仓库结构
 
-## Gio 哲学定位
+```
+gorogio/
+├─ app/          # 应用与 Scene 生命周期
+├─ component/    # 有状态、可复用的 UI 组件
+├─ container/    # 布局容器（Row / Column / Stack / Flex ...）
+├─ modifier/     # 外观修饰器（Padding ...）
+├─ primitive/    # 基础视觉元素（Text / Divider / Icon）
+├─ style/        # 主题
+├─ examples/     # 使用 gorogio 库的示例程序
+├─ docs/
+│  ├─ adr/       # 架构决策记录
+│  ├─ design/    # 架构、设计原则、路线图、冻结稿
+│  └─ reference/# 外部设计参考
+├─ notes/        # 学习笔记与资料归档（Go / Gio 文档、博客、对话记录）
+└─ labs/         # 可运行的学习实验代码（gio/ 与 go/）
+```
 
-- **名字**：Gio = Go + I/O 或 Go Immediate Mode
-- **思维哲学**：每帧独立计算、状态集中、事件透明、函数化
-- **设计哲学**：小核心库、函数化布局、可组合控件、实验/认知优先
-- **定位**：GUI 认知训练工具，而非生产级控件库
+`notes/` 和 `labs/` 是学习过程沉淀，不属于库的稳定 API。
 
-## 快速运行
+## 快速开始
+
+需要 Go 1.27 及以上。
 
 ```bash
-git clone git@github.com:rocwg/gorogio.git
-cd gorogio
-go mod tidy
-go run .
-
-##
-$ go run .\examples\hello
+go run ./examples/hello      # 计数器页面
+go run ./examples/forms      # 表单输入
+go run ./examples/settings   # 设置页面
+go run ./examples/demo       # 容器、修饰器、图元与主题组合
 ```
 
-
-
-## 组织方式
-
-明白，我帮你把 **gorogio 实验场的组织方式**整理成文字版“结构图”，直接用文字就能理解，不用画图。
-
-------
-
-### gorogio 实验场文字版结构图
-
-```
-gorogio/                 # 项目根目录
-├─ go.mod                # Go module 文件
-├─ .gitignore            # 忽略文件
-├─ README.md             # 项目说明
-├─ internal/             # 内部工具和共享函数
-│   ├─ theme.go          # 主题、颜色、字体封装
-│   ├─ utils.go          # 常用绘图/布局工具函数
-│   └─ state.go          # 可复用状态管理结构
-└─ examples/             # 各种实验案例，每个案例独立
-    ├─ counter/          # 案例 1：计数器
-    │   └─ main.go       # 独立运行程序
-    ├─ button/           # 案例 2：按钮交互
-    │   └─ main.go       # 独立运行程序
-    ├─ layout/           # 案例 3：布局实验
-    │   └─ main.go       # 独立运行程序
-    └─ ...               # 更多实验案例
-```
-
-------
-
-
-
-### 使用说明（文字流程）
-
-1. **运行某个案例**
+构建与检查：
 
 ```bash
-cd examples/counter
-go run .
+go build ./...
+go vet ./...
+go test ./...
 ```
 
-- 每个案例有独立 `main.go`，事件循环和 UI 状态互不干扰。
+## 文档
 
-1. **共享工具和状态**
-
-- `internal/` 下的函数和状态可以被所有案例 import：
-
-```go
-import "github.com/rocwg/gorogio/internal"
-```
-
-- 避免在每个 main.go 内重复编写相同逻辑。
-
-1. **实验流程**
-
-- 每个案例是一个独立小程序 → 修改、运行、观察结果
-- 想要测试新控件或布局 → 新建一个目录 + main.go
-- 当案例成熟 → 可以考虑整合到单个实验台程序中（中期阶段）
-
-------
-
-### 文字版总结
-
-- **短期**：多个案例目录，每个 main.go 独立运行 → 快速实验，学习 Immediate Mode UI
-- **中期**：共享 `internal/` 工具和状态 → 保持 DRY
-- **长期**：可以整合到一个“实验台”，通过切换 UI 场景统一运行
-
-> 这样既贴近 Gio 官方风格，又方便你在 gorogio 中持续积累各种 GUI 实验。
-
-------
-
-如果你愿意，我可以帮你写一份 **最小化可运行的文字版示例模板**，按照这个文字结构布局，每个案例都能直接 run，方便你实验。
-
-你希望我帮你写吗？
-
-
-
-
-
-# TODO
-
-1. **短期实验阶段**：
-   - 用 **方案 A**：每个案例一个目录，main.go 完全独立
-   - 方便跑 Gio 官方示例风格，快速测试每种控件、布局和事件模型
-   - 保持目录结构干净、可复用
-2. **中期整合阶段**：
-   - 当你对各种控件/布局和状态管理比较熟悉
-   - 可以做一个 **统一的实验台**（方案 B），在一个 main.go 下实现多场景切换，例如：按键切换不同实验
-3. **工具函数共享**：
-   - 无论哪种方案，都建议把通用状态管理、绘制辅助函数、主题封装到 `internal/` 或 `pkg/` 下，这样既可复用又不污染 main 包
-
-------
-
-
-
-gorogio 是基于 Gio 构建的个人 GUI 工程资产库。
-
-目标：
-- 不追逐前端生态
-- 建立自己的 GUI 组件体系
-- 长期积累工具软件生产能力
-
----
+- 设计原则与架构：`docs/design/`
+- 决策记录：`docs/adr/`
+- 参考资料：`docs/reference/`
