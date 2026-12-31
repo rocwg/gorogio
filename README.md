@@ -39,6 +39,7 @@ go run ./examples/settings   # 设置页面
 go run ./examples/demo       # 容器、修饰器、图元与主题组合
 go run ./examples/algo       # 算法可视化（冒泡 / 插入 / 选择排序，时间轴回看）
 go run ./examples/maze       # 迷宫寻路可视化（BFS，网格编辑与时间轴回看）
+go run ./examples/dijkstra   # 图最短路可视化（Dijkstra，加权图回放与起终点编辑）
 ```
 
 构建与检查：
