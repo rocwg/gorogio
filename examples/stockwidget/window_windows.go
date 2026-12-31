@@ -28,6 +28,7 @@ const (
 	tpmReturnCmd   = 0x0100
 
 	gwlpWndProc   = ^uintptr(3)
+	wmNCACTIVATE  = 0x0086
 	wmNCRButtonUp = 0x00A5
 	wmContextMenu = 0x007B
 	wmNCDestroy   = 0x0082
@@ -110,6 +111,11 @@ func installWindowProc(hwnd syscall.Handle) {
 
 func stockWndProc(hwnd, msg, wParam, lParam uintptr) uintptr {
 	switch msg {
+	case wmNCACTIVATE:
+		// Gio 保留 WS_OVERLAPPEDWINDOW 样式并靠 WM_NCCALCSIZE 去掉非客户区，
+		// 但 DefWindowProc 会在失活时按该样式重绘原生标题栏；吞掉激活重绘
+		// 且不改变激活标志。
+		return 1
 	case wmNCRButtonUp, wmContextMenu:
 		if cmd := showContextMenu(syscall.Handle(hwnd)); cmd != 0 {
 			menuCommands <- cmd
