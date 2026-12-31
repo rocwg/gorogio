@@ -7,7 +7,7 @@ import (
 	"gioui.org/app"
 	"gioui.org/op"
 
-	gorogioapp "github.com/rocwg/gorogio/app"
+	"github.com/rocwg/gorogio/application"
 )
 
 func Run() {
@@ -37,7 +37,7 @@ func runWindow(
 	w *app.Window,
 ) error {
 	page := NewHelloPage()
-	application := gorogioapp.New(page)
+	gorogioApp := application.New(page)
 
 	var ops op.Ops
 
@@ -50,9 +50,9 @@ func runWindow(
 		case app.FrameEvent:
 			gtx := app.NewContext(&ops, e)
 
-			application.Update(gtx)
+			gorogioApp.Update(gtx)
 
-			application.Draw(gtx)
+			gorogioApp.Draw(gtx)
 
 			e.Frame(gtx.Ops)
 		}

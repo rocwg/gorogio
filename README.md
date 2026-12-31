@@ -8,7 +8,7 @@
 
 ```
 gorogio/
-├─ app/          # 应用与 Scene 生命周期
+├─ application/  # 应用与 Scene 生命周期
 ├─ component/    # 有状态、可复用的 UI 组件
 ├─ container/    # 布局容器（Row / Column / Stack / Flex ...）
 ├─ modifier/     # 外观修饰器（Padding ...）
@@ -48,3 +48,7 @@ go test ./...
 - 架构与设计原则：`docs/design/`
 - 决策记录：`docs/adr/`
 - 索引：`docs/README.md`、`notes/README.md`、`labs/README.md`
+
+## License
+
+[MIT](LICENSE)

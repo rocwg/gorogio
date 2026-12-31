@@ -4,7 +4,7 @@ import (
 	"gioui.org/layout"
 	"gioui.org/unit"
 
-	"github.com/rocwg/gorogio/app"
+	"github.com/rocwg/gorogio/application"
 	"github.com/rocwg/gorogio/component"
 	"github.com/rocwg/gorogio/container"
 	"github.com/rocwg/gorogio/modifier"
@@ -14,9 +14,9 @@ import (
 
 // compile-time interface check.
 //
-// 如果 HelloScreen 不满足 app.Scene
+// 如果 HelloScreen 不满足 application.Scene
 // 编译直接失败。
-var _ app.Scene = (*HelloScreen)(nil)
+var _ application.Scene = (*HelloScreen)(nil)
 
 // HelloPage
 //

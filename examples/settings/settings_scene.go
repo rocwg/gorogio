@@ -5,7 +5,7 @@ import (
 
 	"gioui.org/layout"
 
-	"github.com/rocwg/gorogio/app"
+	"github.com/rocwg/gorogio/application"
 	"github.com/rocwg/gorogio/component"
 	"github.com/rocwg/gorogio/container"
 	"github.com/rocwg/gorogio/modifier"
@@ -13,7 +13,7 @@ import (
 	"github.com/rocwg/gorogio/style"
 )
 
-var _ app.Scene = (*SettingsScreen)(nil)
+var _ application.Scene = (*SettingsScreen)(nil)
 
 type SettingsScreen struct {
 	DarkMode *component.Checkbox

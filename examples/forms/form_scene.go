@@ -4,7 +4,7 @@ import (
 	"fmt"
 
 	"gioui.org/layout"
-	"github.com/rocwg/gorogio/app"
+	"github.com/rocwg/gorogio/application"
 
 	"github.com/rocwg/gorogio/component"
 	"github.com/rocwg/gorogio/container"
@@ -14,7 +14,7 @@ import (
 )
 
 // 编译期检查
-var _ app.Scene = (*FormScreen)(nil)
+var _ application.Scene = (*FormScreen)(nil)
 
 // FormScreen
 //
