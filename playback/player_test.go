@@ -32,6 +32,25 @@ func TestSpeedText(t *testing.T) {
 	}
 }
 
+func TestClampCursor(t *testing.T) {
+	for _, tc := range []struct {
+		cursor int
+		total  int
+		want   int
+	}{
+		{cursor: -5, total: 10, want: 0},
+		{cursor: 0, total: 10, want: 0},
+		{cursor: 4, total: 10, want: 4},
+		{cursor: 10, total: 10, want: 10},
+		{cursor: 12, total: 10, want: 10},
+		{cursor: 3, total: 0, want: 0},
+	} {
+		if got := ClampCursor(tc.cursor, tc.total); got != tc.want {
+			t.Fatalf("ClampCursor(%d, %d) = %d, want %d", tc.cursor, tc.total, got, tc.want)
+		}
+	}
+}
+
 func TestPlayerPlaysAndStopsAtDone(t *testing.T) {
 	p := NewPlayer(makeSteps(3), baseStepInterval)
 	t0 := time.Unix(1_700_000_000, 0)

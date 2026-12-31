@@ -3,22 +3,18 @@ package main
 import (
 	"fmt"
 	"image"
-	"math"
 	"strings"
 	"time"
 
 	"gioui.org/f32"
-	"gioui.org/io/event"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
-	"gioui.org/op"
-	"gioui.org/op/clip"
 
 	"github.com/rocwg/gorogio/application"
 	"github.com/rocwg/gorogio/canvas"
 	"github.com/rocwg/gorogio/component"
 	"github.com/rocwg/gorogio/container"
-	"github.com/rocwg/gorogio/modifier"
+	"github.com/rocwg/gorogio/examples/internal/scene"
 	"github.com/rocwg/gorogio/playback"
 	"github.com/rocwg/gorogio/primitive"
 	"github.com/rocwg/gorogio/style"
@@ -61,72 +57,53 @@ func newLifeSceneWith(initial []bool) *LifeScene {
 	board := make([]bool, lifeCols*lifeRows)
 	copy(board, initial)
 
-	scene := &LifeScene{
+	s := &LifeScene{
 		board:   board,
 		hovered: canvas.NoCell,
 		camera:  canvas.NewCameraController(),
 		player:  playback.NewPlayer(LifeSteps(board), baseStepInterval),
 	}
 
-	scene.clearButton = component.NewToolbarButton("清空").OnClick(scene.clearBoard)
-	scene.sampleButton = component.NewToolbarButton("示例").OnClick(scene.loadSample)
-	scene.themeButton = component.NewToolbarButton("深色").OnClick(scene.toggleTheme)
-	scene.zoomButton = component.NewToolbarButton("缩放 100%").OnClick(scene.camera.Reset)
-	scene.playbackBar = component.NewPlaybackBar(scene.player).
-		OnPrev(scene.stepBack).
-		OnStep(scene.manualStep).
-		OnReset(scene.reset).
-		OnSeek(scene.seek)
+	s.clearButton = component.NewToolbarButton("清空").OnClick(s.clearBoard)
+	s.sampleButton = component.NewToolbarButton("示例").OnClick(s.loadSample)
+	s.themeButton = component.NewToolbarButton("深色").OnClick(s.toggleTheme)
+	s.zoomButton = component.NewToolbarButton("缩放 100%").OnClick(s.camera.Reset)
+	s.playbackBar = component.NewPlaybackBar(s.player).
+		OnPrev(s.stepBack).
+		OnStep(s.manualStep).
+		OnReset(s.reset).
+		OnSeek(s.seek)
 
-	scene.replayTo(0)
-	scene.playbackBar.Sync()
-	return scene
+	s.replayTo(0)
+	s.playbackBar.Sync()
+	return s
 }
 
 // Update 每一帧处理输入事件、推进播放并请求必要的重绘。
 func (s *LifeScene) Update(gtx layout.Context) {
-	s.now = gtx.Now
-	s.syncButtons()
-
-	s.playbackBar.Update(gtx)
-	s.clearButton.Update(gtx)
-	s.sampleButton.Update(gtx)
-	s.themeButton.Update(gtx)
-	s.zoomButton.Update(gtx)
-
-	s.handleCanvasInput(gtx)
-
-	advanced, next, wake := s.player.Tick(gtx.Now)
-	if advanced > 0 {
-		start := s.player.Cursor() - advanced
-		steps := s.player.Steps()
-		for i := start; i < start+advanced; i++ {
-			s.applyStep(steps[i])
-		}
-	}
-	s.playbackBar.Sync()
-	s.syncButtons()
-
-	if wake {
-		gtx.Execute(op.InvalidateCmd{At: next})
-	}
+	scene.Update(gtx, &s.now, s.player, s.playbackBar, scene.FrameHooks[LifeStep]{
+		Sync: s.syncButtons,
+		UpdateControls: func(gtx layout.Context) {
+			s.clearButton.Update(gtx)
+			s.sampleButton.Update(gtx)
+			s.themeButton.Update(gtx)
+			s.zoomButton.Update(gtx)
+		},
+		UpdateCanvas: s.handleCanvasInput,
+		Apply:        s.applyStep,
+	})
 }
 
 func (s *LifeScene) manualStep() {
-	if step, ok := s.player.Step(); ok {
-		s.applyStep(step)
-	}
-	s.playbackBar.Sync()
+	scene.ManualStep(s.player, s.applyStep, s.playbackBar)
 }
 
 func (s *LifeScene) stepBack() {
-	s.seek(s.player.Cursor() - 1)
+	scene.StepBack(s.player, s.replayTo, s.playbackBar)
 }
 
 func (s *LifeScene) seek(cursor int) {
-	s.player.Seek(cursor)
-	s.replayTo(s.player.Cursor())
-	s.playbackBar.Sync()
+	scene.Seek(s.player, cursor, s.replayTo, s.playbackBar)
 }
 
 func (s *LifeScene) replayTo(cursor int) {
@@ -134,9 +111,7 @@ func (s *LifeScene) replayTo(cursor int) {
 }
 
 func (s *LifeScene) reset() {
-	s.player.Reset()
-	s.replayTo(0)
-	s.playbackBar.Sync()
+	scene.Reset(s.player, s.replayTo, s.playbackBar)
 }
 
 func (s *LifeScene) clearBoard() {
@@ -150,10 +125,13 @@ func (s *LifeScene) loadSample() {
 }
 
 func (s *LifeScene) rebuildBoard() {
-	speed := s.player.Speed()
-	s.player = playback.NewPlayer(LifeSteps(s.board), baseStepInterval)
-	s.player.SetSpeed(s.now, speed)
-	s.playbackBar.SetPlayer(s.player)
+	s.player = scene.RebuildPlayer(
+		s.player,
+		LifeSteps(s.board),
+		baseStepInterval,
+		s.now,
+		s.playbackBar,
+	)
 	s.reset()
 }
 
@@ -177,41 +155,29 @@ func (s *LifeScene) editCell(index int) {
 
 func (s *LifeScene) syncButtons() {
 	s.playbackBar.Sync()
-	if s.theme != nil && s.theme.Palette.IsDark() {
-		s.themeButton.SetText("浅色")
-	} else {
-		s.themeButton.SetText("深色")
-	}
-	s.zoomButton.
-		SetText(fmt.Sprintf("缩放 %d%%", int(math.Round(float64(s.camera.ZoomValue())*100)))).
-		SetActive(!s.camera.IsDefault())
+	scene.SyncChrome(s.theme, &s.camera, s.themeButton, s.zoomButton)
 }
 
 func (s *LifeScene) toggleTheme() {
-	if s.theme != nil {
-		s.theme.TogglePalette()
+	scene.ToggleTheme(s.theme)
+}
+
+func (s *LifeScene) canvasInput() scene.CanvasInput {
+	return scene.CanvasInput{
+		Camera:   &s.camera,
+		Hovered:  &s.hovered,
+		NoTarget: canvas.NoCell,
+		HitTest:  s.hitTestCell,
+		OnClick:  s.editCell,
 	}
 }
 
 func (s *LifeScene) handleCanvasInput(gtx layout.Context) {
-	s.camera.Update(gtx, s.handleCameraEvent)
-}
-
-func (s *LifeScene) handleCameraEvent(event canvas.CameraEvent) {
-	switch event.Kind {
-	case canvas.CameraHover:
-		s.hovered = s.hitTestCell(event.Position)
-	case canvas.CameraLeave:
-		s.hovered = canvas.NoCell
-	case canvas.CameraClick:
-		s.editCell(s.hitTestCell(event.Position))
-	}
+	s.canvasInput().Update(gtx)
 }
 
 func (s *LifeScene) handlePointerEvent(pe pointer.Event) {
-	for _, event := range s.camera.HandleEvent(pe) {
-		s.handleCameraEvent(event)
-	}
+	s.canvasInput().HandlePointer(pe)
 }
 
 func (s *LifeScene) hitTestCell(pos f32.Point) int {
@@ -325,108 +291,52 @@ func (s *LifeScene) view() lifeView {
 
 // Element 构建 UI Tree。
 func (s *LifeScene) Element(th *style.Theme) layout.Widget {
-	return modifier.Padding(
-		24,
-		func(gtx layout.Context) layout.Dimensions {
-			s.theme = th
-			s.syncButtons()
-			pal := lifePaletteFor(th)
+	return func(gtx layout.Context) layout.Dimensions {
+		s.theme = th
+		s.syncButtons()
+		pal := lifePaletteFor(th)
 
-			editButtons := container.Row(
-				container.Options{
-					Spacing:   th.Spacing.Small,
-					Alignment: layout.Middle,
-				},
-				s.clearButton.Element(th),
-				s.sampleButton.Element(th),
-			)
-			controls := container.Row(
-				container.Options{Alignment: layout.Middle},
-				s.playbackBar.TransportElement(th),
-				container.HorizontalSpace(th.Spacing.Small),
-				primitive.VerticalDivider(th),
-				container.HorizontalSpace(th.Spacing.Small),
-				s.playbackBar.SpeedElement(th),
-				container.HorizontalSpace(th.Spacing.Small),
-				primitive.VerticalDivider(th),
-				container.HorizontalSpace(th.Spacing.Small),
-				editButtons,
-			)
+		editButtons := container.Row(
+			container.Options{
+				Spacing:   th.Spacing.Small,
+				Alignment: layout.Middle,
+			},
+			s.clearButton.Element(th),
+			s.sampleButton.Element(th),
+		)
 
-			return layout.Flex{
-				Axis: layout.Vertical,
-			}.Layout(
-				gtx,
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return layout.Flex{
-						Axis:      layout.Horizontal,
-						Alignment: layout.Middle,
-					}.Layout(
-						gtx,
-						container.Expand(primitive.H3(th, "生命游戏 · Game of Life")),
-						layout.Rigid(primitive.Chips(th, s.statsLabels()...)),
-					)
-				}),
-				layout.Rigid(container.VerticalSpace(8)),
-				layout.Rigid(controls),
-				layout.Rigid(container.VerticalSpace(4)),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return layout.Flex{
-						Axis:      layout.Horizontal,
-						Alignment: layout.Middle,
-					}.Layout(
-						gtx,
-						container.Expand(s.playbackBar.TimelineElement(th)),
-						layout.Rigid(container.HorizontalSpace(8)),
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return primitive.Caption(
-								th,
-								fmt.Sprintf(
-									"%d 列 × %d 行 · 代 %d/%d",
-									lifeCols,
-									lifeRows,
-									s.player.Cursor(),
-									s.player.Total(),
-								),
-							)(gtx)
-						}),
-						layout.Rigid(container.HorizontalSpace(th.Spacing.Small)),
-						layout.Rigid(primitive.VerticalDivider(th)),
-						layout.Rigid(container.HorizontalSpace(th.Spacing.Small)),
-						layout.Rigid(s.zoomButton.Element(th)),
-						layout.Rigid(container.HorizontalSpace(th.Spacing.Small)),
-						layout.Rigid(s.themeButton.Element(th)),
-					)
-				}),
-				layout.Rigid(container.VerticalSpace(4)),
-				layout.Rigid(primitive.Body(th, s.statusText())),
-				layout.Rigid(container.VerticalSpace(4)),
-				layout.Rigid(primitive.Caption(th, s.inspectText())),
-				layout.Rigid(container.VerticalSpace(8)),
-				layout.Rigid(primitive.Legend(th, lifeLegendItems(pal))),
-				layout.Rigid(container.VerticalSpace(8)),
-				layout.Flexed(
-					1,
-					func(gtx layout.Context) layout.Dimensions {
-						size := gtx.Constraints.Max
+		return scene.Page{
+			Title:       "生命游戏 · Game of Life",
+			Stats:       s.statsLabels(),
+			Transport:   s.playbackBar.TransportElement(th),
+			Speed:       s.playbackBar.SpeedElement(th),
+			Actions:     editButtons,
+			Timeline:    s.playbackBar.TimelineElement(th),
+			Meta:        fmt.Sprintf("%d 列 × %d 行 · 代 %d/%d", lifeCols, lifeRows, s.player.Cursor(), s.player.Total()),
+			ZoomButton:  s.zoomButton.Element(th),
+			ThemeButton: s.themeButton.Element(th),
+			Status:      s.statusText(),
+			Inspect:     s.inspectText(),
+			Legend:      primitive.Legend(th, lifeLegendItems(pal)),
+			Canvas: func(gtx layout.Context) layout.Dimensions {
+				return scene.CanvasArea(
+					gtx,
+					&s.camera,
+					func(gtx layout.Context) {
 						s.viewport, s.viewportValid = canvas.FitGrid(
-							image.Rectangle{Max: size},
+							image.Rectangle{Max: gtx.Constraints.Max},
 							lifeCols,
 							lifeRows,
 							gtx.Dp(lifeGapDp),
 						)
-						if size.X > 0 && size.Y > 0 {
-							bounds := image.Rectangle{Max: size}
-							s.camera.SetBounds(bounds, bounds)
-							defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
-							event.Op(gtx.Ops, s.camera.Tag())
-						}
+					},
+					func(gtx layout.Context) layout.Dimensions {
 						return drawLife(gtx, pal, s.view(), s.camera.Camera)
 					},
-				),
-			)
-		},
-	)
+				)
+			},
+		}.Layout(gtx, th)
+	}
 }
 
 func (s *LifeScene) Name() string {

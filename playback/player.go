@@ -25,6 +25,17 @@ func SpeedText(speed float64) string {
 	return strconv.FormatFloat(speed, 'f', -1, 64) + "x"
 }
 
+// ClampCursor 将游标夹到 [0, total] 区间。
+func ClampCursor(cursor, total int) int {
+	if cursor < 0 {
+		return 0
+	}
+	if cursor > total {
+		return total
+	}
+	return cursor
+}
+
 // NewPlayer 创建暂停在起点的回放控制器。
 //
 // baseInterval 是 1x 速度下相邻步骤的间隔；<= 0 时按 1ms 处理。
@@ -94,13 +105,7 @@ func (p *Player[T]) Pause() {
 
 // Seek 跳到指定步骤位置并暂停；越界会夹到 [0, Total]。
 func (p *Player[T]) Seek(cursor int) {
-	if cursor < 0 {
-		cursor = 0
-	}
-	if cursor > len(p.steps) {
-		cursor = len(p.steps)
-	}
-	p.cursor = cursor
+	p.cursor = ClampCursor(cursor, len(p.steps))
 	p.playing = false
 	p.next = time.Time{}
 }

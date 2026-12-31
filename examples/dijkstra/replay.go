@@ -1,5 +1,7 @@
 package main
 
+import "github.com/rocwg/gorogio/playback"
+
 // graphState 是回放到某一步时的可视状态。
 type graphState struct {
 	dist      []int
@@ -73,12 +75,7 @@ func (st *graphState) apply(step Step) {
 
 // replayDijkstra 重放前 cursor 步，重建对应时刻的搜索状态。
 func replayDijkstra(g weightedGraph, steps []Step, cursor int) graphState {
-	if cursor < 0 {
-		cursor = 0
-	}
-	if cursor > len(steps) {
-		cursor = len(steps)
-	}
+	cursor = playback.ClampCursor(cursor, len(steps))
 
 	state := newGraphState(len(g.Nodes), len(g.Edges))
 	for _, step := range steps[:cursor] {

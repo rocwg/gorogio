@@ -1,5 +1,7 @@
 package main
 
+import "github.com/rocwg/gorogio/playback"
+
 // lifeState 是回放到某一代时的可视状态。
 type lifeState struct {
 	cells      []bool
@@ -49,12 +51,7 @@ func (st *lifeState) apply(step LifeStep) {
 
 // replayLife 重放前 cursor 代，重建对应时刻的棋盘状态。
 func replayLife(initial []bool, steps []LifeStep, cursor int) lifeState {
-	if cursor < 0 {
-		cursor = 0
-	}
-	if cursor > len(steps) {
-		cursor = len(steps)
-	}
+	cursor = playback.ClampCursor(cursor, len(steps))
 
 	state := newLifeState(initial)
 	for _, step := range steps[:cursor] {

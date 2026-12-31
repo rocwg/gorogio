@@ -2,26 +2,20 @@ package main
 
 import (
 	"fmt"
-	"image"
-	"math"
 	"strings"
 	"time"
 
 	"gioui.org/f32"
-	"gioui.org/io/event"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
-	"gioui.org/op"
-	"gioui.org/op/clip"
 
 	"github.com/rocwg/gorogio/anim"
 	"github.com/rocwg/gorogio/application"
 	"github.com/rocwg/gorogio/canvas"
 	"github.com/rocwg/gorogio/component"
 	"github.com/rocwg/gorogio/container"
-	"github.com/rocwg/gorogio/modifier"
+	"github.com/rocwg/gorogio/examples/internal/scene"
 	"github.com/rocwg/gorogio/playback"
-	"github.com/rocwg/gorogio/primitive"
 	"github.com/rocwg/gorogio/style"
 )
 
@@ -82,7 +76,7 @@ func NewAlgoScene() *AlgoScene {
 
 func newAlgoSceneWithValues(values []int) *AlgoScene {
 	initial := append([]int(nil), values...)
-	scene := &AlgoScene{
+	s := &AlgoScene{
 		initial:  initial,
 		values:   append([]int(nil), initial...),
 		sorted:   make([]bool, len(initial)),
@@ -92,78 +86,55 @@ func newAlgoSceneWithValues(values []int) *AlgoScene {
 		player:   playback.NewPlayer(algorithmChoices[0].steps(initial), baseStepInterval),
 	}
 
-	scene.newDataButton = component.NewToolbarButton("新数据").OnClick(scene.newData)
-	scene.sizeButton = component.NewToolbarButton("规模").OnClick(scene.toggleSize)
-	scene.algorithmButton = component.NewToolbarButton("算法").OnClick(scene.toggleAlgorithm)
-	scene.themeButton = component.NewToolbarButton("深色").OnClick(scene.toggleTheme)
-	scene.zoomButton = component.NewToolbarButton("缩放 100%").OnClick(scene.camera.Reset)
-	scene.playbackBar = component.NewPlaybackBar(scene.player).
-		OnPrev(scene.stepBack).
-		OnStep(scene.manualStep).
-		OnReset(scene.reset).
-		OnSeek(scene.seek)
+	s.newDataButton = component.NewToolbarButton("新数据").OnClick(s.newData)
+	s.sizeButton = component.NewToolbarButton("规模").OnClick(s.toggleSize)
+	s.algorithmButton = component.NewToolbarButton("算法").OnClick(s.toggleAlgorithm)
+	s.themeButton = component.NewToolbarButton("深色").OnClick(s.toggleTheme)
+	s.zoomButton = component.NewToolbarButton("缩放 100%").OnClick(s.camera.Reset)
+	s.playbackBar = component.NewPlaybackBar(s.player).
+		OnPrev(s.stepBack).
+		OnStep(s.manualStep).
+		OnReset(s.reset).
+		OnSeek(s.seek)
 
-	return scene
+	return s
 }
 
 // Update
 //
 // Scene 生命周期：处理输入事件并按时间推进播放。
-func (s *AlgoScene) Update(
-	gtx layout.Context,
-) {
-	s.now = gtx.Now
-	s.syncButtons()
-
-	s.playbackBar.Update(gtx)
-	s.newDataButton.Update(gtx)
-	s.sizeButton.Update(gtx)
-	s.algorithmButton.Update(gtx)
-	s.themeButton.Update(gtx)
-	s.zoomButton.Update(gtx)
-
-	s.handleCanvasInput(gtx)
-
-	advanced, next, wake := s.player.Tick(gtx.Now)
-	if advanced > 0 {
-		start := s.player.Cursor() - advanced
-		steps := s.player.Steps()
-		for i := start; i < start+advanced; i++ {
-			s.applyStep(steps[i], gtx.Now)
-		}
-	}
-	s.playbackBar.Sync()
-
-	if s.swapAnim != nil &&
-		gtx.Now.Sub(s.swapAnim.start) >= s.swapAnim.duration {
-		s.swapAnim = nil
-	}
-
-	s.syncButtons()
-
-	if wake {
-		gtx.Execute(op.InvalidateCmd{At: next})
-	}
-	if s.swapAnim != nil {
-		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(anim.FrameInterval)})
-	}
+func (s *AlgoScene) Update(gtx layout.Context) {
+	scene.Update(gtx, &s.now, s.player, s.playbackBar, scene.FrameHooks[Step]{
+		Sync: s.syncButtons,
+		UpdateControls: func(gtx layout.Context) {
+			s.newDataButton.Update(gtx)
+			s.sizeButton.Update(gtx)
+			s.algorithmButton.Update(gtx)
+			s.themeButton.Update(gtx)
+			s.zoomButton.Update(gtx)
+		},
+		UpdateCanvas: s.handleCanvasInput,
+		Apply:        s.applyStep,
+		AfterTick: func(now time.Time) bool {
+			if s.swapAnim != nil &&
+				now.Sub(s.swapAnim.start) >= s.swapAnim.duration {
+				s.swapAnim = nil
+			}
+			return s.swapAnim != nil
+		},
+	})
 }
 
 func (s *AlgoScene) manualStep() {
-	if step, ok := s.player.Step(); ok {
-		s.applyStep(step, s.now)
-	}
-	s.playbackBar.Sync()
+	scene.ManualStep(s.player, s.applyStep, s.playbackBar)
 }
 
 func (s *AlgoScene) stepBack() {
-	s.seek(s.player.Cursor() - 1)
+	scene.StepBack(s.player, s.replayTo, s.playbackBar)
 }
 
 func (s *AlgoScene) seek(cursor int) {
-	s.player.Seek(cursor)
-	s.replayTo(s.player.Cursor())
-	s.playbackBar.Sync()
+	scene.Seek(s.player, cursor, s.replayTo, s.playbackBar)
 }
 
 func (s *AlgoScene) replayTo(cursor int) {
@@ -182,27 +153,16 @@ func (s *AlgoScene) syncButtons() {
 	s.algorithmButton.
 		SetText("算法 " + strings.TrimSuffix(s.algorithm().title, "排序")).
 		SetActive(true)
-	if s.theme != nil && s.theme.Palette.IsDark() {
-		s.themeButton.SetText("浅色")
-	} else {
-		s.themeButton.SetText("深色")
-	}
-	s.zoomButton.
-		SetText(fmt.Sprintf("缩放 %d%%", int(math.Round(float64(s.camera.ZoomValue())*100)))).
-		SetActive(!s.camera.IsDefault())
+	scene.SyncChrome(s.theme, &s.camera, s.themeButton, s.zoomButton)
 }
 
 func (s *AlgoScene) toggleTheme() {
-	if s.theme != nil {
-		s.theme.TogglePalette()
-	}
+	scene.ToggleTheme(s.theme)
 }
 
 func (s *AlgoScene) reset() {
-	s.player.Reset()
-	s.replayTo(0)
+	scene.Reset(s.player, s.replayTo, s.playbackBar)
 	s.selected = canvas.NoBar
-	s.playbackBar.Sync()
 }
 
 func (s *AlgoScene) toggleAlgorithm() {
@@ -219,11 +179,14 @@ func (s *AlgoScene) toggleSize() {
 
 func (s *AlgoScene) replaceDataset(values []int) {
 	initial := append([]int(nil), values...)
-	speed := s.player.Speed()
 	s.initial = initial
-	s.player = playback.NewPlayer(s.algorithm().steps(initial), baseStepInterval)
-	s.player.SetSpeed(s.now, speed)
-	s.playbackBar.SetPlayer(s.player)
+	s.player = scene.RebuildPlayer(
+		s.player,
+		s.algorithm().steps(initial),
+		baseStepInterval,
+		s.now,
+		s.playbackBar,
+	)
 	s.reset()
 	s.hovered = canvas.NoBar
 }
@@ -232,11 +195,14 @@ func (s *AlgoScene) setAlgorithm(index int) {
 	if index < 0 || index >= len(algorithmChoices) || index == s.algorithmIndex {
 		return
 	}
-	speed := s.player.Speed()
 	s.algorithmIndex = index
-	s.player = playback.NewPlayer(algorithmChoices[index].steps(s.initial), baseStepInterval)
-	s.player.SetSpeed(s.now, speed)
-	s.playbackBar.SetPlayer(s.player)
+	s.player = scene.RebuildPlayer(
+		s.player,
+		algorithmChoices[index].steps(s.initial),
+		baseStepInterval,
+		s.now,
+		s.playbackBar,
+	)
 	s.reset()
 }
 
@@ -244,33 +210,25 @@ func (s *AlgoScene) algorithm() algorithmChoice {
 	return algorithmChoices[s.algorithmIndex]
 }
 
-func (s *AlgoScene) handleCanvasInput(gtx layout.Context) {
-	s.camera.Update(gtx, s.handleCameraEvent)
+func (s *AlgoScene) canvasInput() scene.CanvasInput {
+	return scene.CanvasInput{
+		Camera:   &s.camera,
+		Hovered:  &s.hovered,
+		NoTarget: canvas.NoBar,
+		HitTest:  s.hitTestBar,
+		OnClick:  s.selectBar,
+	}
 }
 
-func (s *AlgoScene) handleCameraEvent(event canvas.CameraEvent) {
-	switch event.Kind {
-	case canvas.CameraHover:
-		s.updateHover(event.Position)
-	case canvas.CameraLeave:
-		s.hovered = canvas.NoBar
-	case canvas.CameraClick:
-		s.selectAt(event.Position)
-	}
+func (s *AlgoScene) handleCanvasInput(gtx layout.Context) {
+	s.canvasInput().Update(gtx)
 }
 
 func (s *AlgoScene) handlePointerEvent(pe pointer.Event) {
-	for _, event := range s.camera.HandleEvent(pe) {
-		s.handleCameraEvent(event)
-	}
+	s.canvasInput().HandlePointer(pe)
 }
 
-func (s *AlgoScene) updateHover(pos f32.Point) {
-	s.hovered = s.hitTestBar(pos)
-}
-
-func (s *AlgoScene) selectAt(pos f32.Point) {
-	index := s.hitTestBar(pos)
+func (s *AlgoScene) selectBar(index int) {
 	if index == canvas.NoBar {
 		s.selected = canvas.NoBar
 		return
@@ -292,7 +250,7 @@ func (s *AlgoScene) validBar(index int) bool {
 	return index >= 0 && index < len(s.values)
 }
 
-func (s *AlgoScene) applyStep(step Step, now time.Time) {
+func (s *AlgoScene) applyStep(step Step) {
 	s.last = step
 	s.hasLast = true
 	s.swapAnim = nil
@@ -304,7 +262,7 @@ func (s *AlgoScene) applyStep(step Step, now time.Time) {
 		s.stats.Swaps++
 		s.values[step.I], s.values[step.J] = s.values[step.J], s.values[step.I]
 		s.swapAnim = &swapAnimation{
-			start:    now,
+			start:    s.now,
 			duration: anim.DurationAtSpeed(baseSwapDuration, s.player.Speed()),
 			i:        step.I,
 			j:        step.J,
@@ -402,104 +360,47 @@ func (s *AlgoScene) barView() barView {
 // Element
 //
 // Scene 生命周期：构建 UI Tree。
-func (s *AlgoScene) Element(
-	th *style.Theme,
-) layout.Widget {
+func (s *AlgoScene) Element(th *style.Theme) layout.Widget {
+	return func(gtx layout.Context) layout.Dimensions {
+		s.theme = th
+		s.syncButtons()
 
-	return modifier.Padding(
-		24,
-		func(gtx layout.Context) layout.Dimensions {
-			s.theme = th
-			s.syncButtons()
+		dataActions := container.Row(
+			container.Options{
+				Spacing:   th.Spacing.Small,
+				Alignment: layout.Middle,
+			},
+			s.newDataButton.Element(th),
+			s.sizeButton.Element(th),
+			s.algorithmButton.Element(th),
+		)
 
-			dataActions := container.Row(
-				container.Options{
-					Spacing:   th.Spacing.Small,
-					Alignment: layout.Middle,
-				},
-				s.newDataButton.Element(th),
-				s.sizeButton.Element(th),
-				s.algorithmButton.Element(th),
-			)
-			controls := container.Row(
-				container.Options{Alignment: layout.Middle},
-				s.playbackBar.TransportElement(th),
-				container.HorizontalSpace(th.Spacing.Small),
-				primitive.VerticalDivider(th),
-				container.HorizontalSpace(th.Spacing.Small),
-				s.playbackBar.SpeedElement(th),
-				container.HorizontalSpace(th.Spacing.Small),
-				primitive.VerticalDivider(th),
-				container.HorizontalSpace(th.Spacing.Small),
-				dataActions,
-			)
-
-			return layout.Flex{
-				Axis: layout.Vertical,
-			}.Layout(
-				gtx,
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return layout.Flex{
-						Axis:      layout.Horizontal,
-						Alignment: layout.Middle,
-					}.Layout(
-						gtx,
-						container.Expand(primitive.H3(th, s.algorithm().title)),
-						layout.Rigid(primitive.Chips(th, s.statsLabels()...)),
-					)
-				}),
-				layout.Rigid(container.VerticalSpace(8)),
-				layout.Rigid(controls),
-				layout.Rigid(container.VerticalSpace(4)),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return layout.Flex{
-						Axis:      layout.Horizontal,
-						Alignment: layout.Middle,
-					}.Layout(
-						gtx,
-						container.Expand(s.playbackBar.TimelineElement(th)),
-						layout.Rigid(container.HorizontalSpace(8)),
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return primitive.Caption(
-								th,
-								fmt.Sprintf(
-									"%d 根 · 步骤 %d/%d",
-									len(s.values),
-									s.player.Cursor(),
-									s.player.Total(),
-								),
-							)(gtx)
-						}),
-						layout.Rigid(container.HorizontalSpace(th.Spacing.Small)),
-						layout.Rigid(primitive.VerticalDivider(th)),
-						layout.Rigid(container.HorizontalSpace(th.Spacing.Small)),
-						layout.Rigid(s.zoomButton.Element(th)),
-						layout.Rigid(container.HorizontalSpace(th.Spacing.Small)),
-						layout.Rigid(s.themeButton.Element(th)),
-					)
-				}),
-				layout.Rigid(container.VerticalSpace(4)),
-				layout.Rigid(primitive.Body(th, s.statusText())),
-				layout.Rigid(container.VerticalSpace(4)),
-				layout.Rigid(primitive.Caption(th, s.inspectText())),
-				layout.Rigid(container.VerticalSpace(12)),
-				layout.Flexed(
-					1,
-					func(gtx layout.Context) layout.Dimensions {
-						size := gtx.Constraints.Max
+		return scene.Page{
+			Title:       s.algorithm().title,
+			Stats:       s.statsLabels(),
+			Transport:   s.playbackBar.TransportElement(th),
+			Speed:       s.playbackBar.SpeedElement(th),
+			Actions:     dataActions,
+			Timeline:    s.playbackBar.TimelineElement(th),
+			Meta:        fmt.Sprintf("%d 根 · 步骤 %d/%d", len(s.values), s.player.Cursor(), s.player.Total()),
+			ZoomButton:  s.zoomButton.Element(th),
+			ThemeButton: s.themeButton.Element(th),
+			Status:      s.statusText(),
+			Inspect:     s.inspectText(),
+			Canvas: func(gtx layout.Context) layout.Dimensions {
+				return scene.CanvasArea(
+					gtx,
+					&s.camera,
+					func(gtx layout.Context) {
 						s.viewport, s.viewportValid = fitBarsViewport(gtx, s.values)
-						if size.X > 0 && size.Y > 0 {
-							bounds := image.Rectangle{Max: size}
-							s.camera.SetBounds(bounds, bounds)
-							defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
-							event.Op(gtx.Ops, s.camera.Tag())
-						}
+					},
+					func(gtx layout.Context) layout.Dimensions {
 						return drawBars(gtx, th, s.barView(), s.camera.Camera)
 					},
-				),
-			)
-		},
-	)
+				)
+			},
+		}.Layout(gtx, th)
+	}
 }
 
 func (s *AlgoScene) Name() string {

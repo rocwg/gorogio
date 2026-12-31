@@ -1,5 +1,7 @@
 package main
 
+import "github.com/rocwg/gorogio/playback"
+
 // replaySort 重放前 cursor 步，重建对应时刻的可视状态。
 func replaySort(initial []int, steps []Step, cursor int) (
 	values []int,
@@ -7,12 +9,7 @@ func replaySort(initial []int, steps []Step, cursor int) (
 	last Step,
 	hasLast bool,
 ) {
-	if cursor < 0 {
-		cursor = 0
-	}
-	if cursor > len(steps) {
-		cursor = len(steps)
-	}
+	cursor = playback.ClampCursor(cursor, len(steps))
 
 	values = append([]int(nil), initial...)
 	sorted = make([]bool, len(initial))
@@ -38,12 +35,7 @@ type stepStats struct {
 }
 
 func countSteps(steps []Step, cursor int) stepStats {
-	if cursor < 0 {
-		cursor = 0
-	}
-	if cursor > len(steps) {
-		cursor = len(steps)
-	}
+	cursor = playback.ClampCursor(cursor, len(steps))
 
 	var stats stepStats
 	for _, step := range steps[:cursor] {

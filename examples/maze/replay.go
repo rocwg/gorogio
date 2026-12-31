@@ -1,5 +1,7 @@
 package main
 
+import "github.com/rocwg/gorogio/playback"
+
 // mazeState 是回放到某一步时的可视状态。
 type mazeState struct {
 	visited  []bool
@@ -11,12 +13,7 @@ type mazeState struct {
 
 // replayMaze 重放前 cursor 步，重建对应时刻的搜索状态。
 func replayMaze(walls []bool, steps []Step, cursor int) mazeState {
-	if cursor < 0 {
-		cursor = 0
-	}
-	if cursor > len(steps) {
-		cursor = len(steps)
-	}
+	cursor = playback.ClampCursor(cursor, len(steps))
 
 	state := mazeState{
 		visited:  make([]bool, len(walls)),

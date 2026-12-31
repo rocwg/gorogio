@@ -3,23 +3,19 @@ package main
 import (
 	"fmt"
 	"image"
-	"math"
 	"strings"
 	"time"
 
 	"gioui.org/f32"
-	"gioui.org/io/event"
 	"gioui.org/io/pointer"
 	"gioui.org/layout"
-	"gioui.org/op"
-	"gioui.org/op/clip"
 
 	"github.com/rocwg/gorogio/anim"
 	"github.com/rocwg/gorogio/application"
 	"github.com/rocwg/gorogio/canvas"
 	"github.com/rocwg/gorogio/component"
 	"github.com/rocwg/gorogio/container"
-	"github.com/rocwg/gorogio/modifier"
+	"github.com/rocwg/gorogio/examples/internal/scene"
 	"github.com/rocwg/gorogio/playback"
 	"github.com/rocwg/gorogio/primitive"
 	"github.com/rocwg/gorogio/style"
@@ -97,7 +93,7 @@ func newMazeSceneWith(walls []bool, start, end int) *MazeScene {
 		wallsCopy[end] = false
 	}
 
-	scene := &MazeScene{
+	s := &MazeScene{
 		walls:   wallsCopy,
 		start:   start,
 		end:     end,
@@ -106,82 +102,61 @@ func newMazeSceneWith(walls []bool, start, end int) *MazeScene {
 		player:  playback.NewPlayer(BFSSteps(wallsCopy, start, end), baseStepInterval),
 	}
 
-	scene.wallButton = component.NewToolbarButton("画墙").OnClick(func() {
-		scene.setEditMode(editWall)
+	s.wallButton = component.NewToolbarButton("画墙").OnClick(func() {
+		s.setEditMode(editWall)
 	})
-	scene.startButton = component.NewToolbarButton("起点").OnClick(func() {
-		scene.setEditMode(editStart)
+	s.startButton = component.NewToolbarButton("起点").OnClick(func() {
+		s.setEditMode(editStart)
 	})
-	scene.endButton = component.NewToolbarButton("终点").OnClick(func() {
-		scene.setEditMode(editEnd)
+	s.endButton = component.NewToolbarButton("终点").OnClick(func() {
+		s.setEditMode(editEnd)
 	})
-	scene.themeButton = component.NewToolbarButton("深色").OnClick(scene.toggleTheme)
-	scene.zoomButton = component.NewToolbarButton("缩放 100%").OnClick(scene.camera.Reset)
-	scene.playbackBar = component.NewPlaybackBar(scene.player).
-		OnPrev(scene.stepBack).
-		OnStep(scene.manualStep).
-		OnReset(scene.reset).
-		OnSeek(scene.seek)
+	s.themeButton = component.NewToolbarButton("深色").OnClick(s.toggleTheme)
+	s.zoomButton = component.NewToolbarButton("缩放 100%").OnClick(s.camera.Reset)
+	s.playbackBar = component.NewPlaybackBar(s.player).
+		OnPrev(s.stepBack).
+		OnStep(s.manualStep).
+		OnReset(s.reset).
+		OnSeek(s.seek)
 
-	scene.replayTo(0)
-	scene.playbackBar.Sync()
-	return scene
+	s.replayTo(0)
+	s.playbackBar.Sync()
+	return s
 }
 
 // Update 每一帧处理输入事件、推进播放并请求必要的重绘。
 func (s *MazeScene) Update(gtx layout.Context) {
-	s.now = gtx.Now
-	s.syncButtons()
-
-	s.playbackBar.Update(gtx)
-	s.wallButton.Update(gtx)
-	s.startButton.Update(gtx)
-	s.endButton.Update(gtx)
-	s.themeButton.Update(gtx)
-	s.zoomButton.Update(gtx)
-
-	s.handleCanvasInput(gtx)
-
-	advanced, next, wake := s.player.Tick(gtx.Now)
-	if advanced > 0 {
-		start := s.player.Cursor() - advanced
-		steps := s.player.Steps()
-		for i := start; i < start+advanced; i++ {
-			s.applyStep(steps[i], gtx.Now)
-		}
-	}
-	s.playbackBar.Sync()
-
-	if s.pulse != nil &&
-		gtx.Now.Sub(s.pulse.start) >= s.pulse.duration {
-		s.pulse = nil
-	}
-
-	s.syncButtons()
-
-	if wake {
-		gtx.Execute(op.InvalidateCmd{At: next})
-	}
-	if s.pulse != nil {
-		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(anim.FrameInterval)})
-	}
+	scene.Update(gtx, &s.now, s.player, s.playbackBar, scene.FrameHooks[Step]{
+		Sync: s.syncButtons,
+		UpdateControls: func(gtx layout.Context) {
+			s.wallButton.Update(gtx)
+			s.startButton.Update(gtx)
+			s.endButton.Update(gtx)
+			s.themeButton.Update(gtx)
+			s.zoomButton.Update(gtx)
+		},
+		UpdateCanvas: s.handleCanvasInput,
+		Apply:        s.applyStep,
+		AfterTick: func(now time.Time) bool {
+			if s.pulse != nil &&
+				now.Sub(s.pulse.start) >= s.pulse.duration {
+				s.pulse = nil
+			}
+			return s.pulse != nil
+		},
+	})
 }
 
 func (s *MazeScene) manualStep() {
-	if step, ok := s.player.Step(); ok {
-		s.applyStep(step, s.now)
-	}
-	s.playbackBar.Sync()
+	scene.ManualStep(s.player, s.applyStep, s.playbackBar)
 }
 
 func (s *MazeScene) stepBack() {
-	s.seek(s.player.Cursor() - 1)
+	scene.StepBack(s.player, s.replayTo, s.playbackBar)
 }
 
 func (s *MazeScene) seek(cursor int) {
-	s.player.Seek(cursor)
-	s.replayTo(s.player.Cursor())
-	s.playbackBar.Sync()
+	scene.Seek(s.player, cursor, s.replayTo, s.playbackBar)
 }
 
 func (s *MazeScene) replayTo(cursor int) {
@@ -199,26 +174,15 @@ func (s *MazeScene) syncButtons() {
 	s.wallButton.SetActive(s.mode == editWall)
 	s.startButton.SetActive(s.mode == editStart)
 	s.endButton.SetActive(s.mode == editEnd)
-	if s.theme != nil && s.theme.Palette.IsDark() {
-		s.themeButton.SetText("浅色")
-	} else {
-		s.themeButton.SetText("深色")
-	}
-	s.zoomButton.
-		SetText(fmt.Sprintf("缩放 %d%%", int(math.Round(float64(s.camera.ZoomValue())*100)))).
-		SetActive(!s.camera.IsDefault())
+	scene.SyncChrome(s.theme, &s.camera, s.themeButton, s.zoomButton)
 }
 
 func (s *MazeScene) toggleTheme() {
-	if s.theme != nil {
-		s.theme.TogglePalette()
-	}
+	scene.ToggleTheme(s.theme)
 }
 
 func (s *MazeScene) reset() {
-	s.player.Reset()
-	s.replayTo(0)
-	s.playbackBar.Sync()
+	scene.Reset(s.player, s.replayTo, s.playbackBar)
 }
 
 func (s *MazeScene) setEditMode(mode editMode) {
@@ -260,32 +224,32 @@ func (s *MazeScene) editCell(index int) {
 }
 
 func (s *MazeScene) rebuildMaze() {
-	speed := s.player.Speed()
-	s.player = playback.NewPlayer(BFSSteps(s.walls, s.start, s.end), baseStepInterval)
-	s.player.SetSpeed(s.now, speed)
-	s.playbackBar.SetPlayer(s.player)
+	s.player = scene.RebuildPlayer(
+		s.player,
+		BFSSteps(s.walls, s.start, s.end),
+		baseStepInterval,
+		s.now,
+		s.playbackBar,
+	)
 	s.reset()
 }
 
-func (s *MazeScene) handleCanvasInput(gtx layout.Context) {
-	s.camera.Update(gtx, s.handleCameraEvent)
+func (s *MazeScene) canvasInput() scene.CanvasInput {
+	return scene.CanvasInput{
+		Camera:   &s.camera,
+		Hovered:  &s.hovered,
+		NoTarget: canvas.NoCell,
+		HitTest:  s.hitTestCell,
+		OnClick:  s.editCell,
+	}
 }
 
-func (s *MazeScene) handleCameraEvent(event canvas.CameraEvent) {
-	switch event.Kind {
-	case canvas.CameraHover:
-		s.hovered = s.hitTestCell(event.Position)
-	case canvas.CameraLeave:
-		s.hovered = canvas.NoCell
-	case canvas.CameraClick:
-		s.editCell(s.hitTestCell(event.Position))
-	}
+func (s *MazeScene) handleCanvasInput(gtx layout.Context) {
+	s.canvasInput().Update(gtx)
 }
 
 func (s *MazeScene) handlePointerEvent(pe pointer.Event) {
-	for _, event := range s.camera.HandleEvent(pe) {
-		s.handleCameraEvent(event)
-	}
+	s.canvasInput().HandlePointer(pe)
 }
 
 func (s *MazeScene) hitTestCell(pos f32.Point) int {
@@ -296,7 +260,7 @@ func (s *MazeScene) hitTestCell(pos f32.Point) int {
 	return s.viewport.HitTest(world.Round())
 }
 
-func (s *MazeScene) applyStep(step Step, now time.Time) {
+func (s *MazeScene) applyStep(step Step) {
 	s.last = step
 	s.hasLast = true
 	s.pulse = nil
@@ -315,7 +279,7 @@ func (s *MazeScene) applyStep(step Step, now time.Time) {
 
 	if step.Kind != Done && s.validCell(step.Index) {
 		s.pulse = &pulseAnimation{
-			start:    now,
+			start:    s.now,
 			duration: anim.DurationAtSpeed(basePulseDuration, s.player.Speed()),
 			index:    step.Index,
 		}
@@ -491,109 +455,53 @@ func (s *MazeScene) view() mazeView {
 
 // Element 构建 UI Tree。
 func (s *MazeScene) Element(th *style.Theme) layout.Widget {
-	return modifier.Padding(
-		24,
-		func(gtx layout.Context) layout.Dimensions {
-			s.theme = th
-			s.syncButtons()
-			pal := mazePaletteFor(th)
+	return func(gtx layout.Context) layout.Dimensions {
+		s.theme = th
+		s.syncButtons()
+		pal := mazePaletteFor(th)
 
-			editModes := container.Row(
-				container.Options{
-					Spacing:   th.Spacing.Small,
-					Alignment: layout.Middle,
-				},
-				s.wallButton.Element(th),
-				s.startButton.Element(th),
-				s.endButton.Element(th),
-			)
-			controls := container.Row(
-				container.Options{Alignment: layout.Middle},
-				s.playbackBar.TransportElement(th),
-				container.HorizontalSpace(th.Spacing.Small),
-				primitive.VerticalDivider(th),
-				container.HorizontalSpace(th.Spacing.Small),
-				s.playbackBar.SpeedElement(th),
-				container.HorizontalSpace(th.Spacing.Small),
-				primitive.VerticalDivider(th),
-				container.HorizontalSpace(th.Spacing.Small),
-				editModes,
-			)
+		editModes := container.Row(
+			container.Options{
+				Spacing:   th.Spacing.Small,
+				Alignment: layout.Middle,
+			},
+			s.wallButton.Element(th),
+			s.startButton.Element(th),
+			s.endButton.Element(th),
+		)
 
-			return layout.Flex{
-				Axis: layout.Vertical,
-			}.Layout(
-				gtx,
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return layout.Flex{
-						Axis:      layout.Horizontal,
-						Alignment: layout.Middle,
-					}.Layout(
-						gtx,
-						container.Expand(primitive.H3(th, "迷宫寻路 · BFS")),
-						layout.Rigid(primitive.Chips(th, s.statsLabels()...)),
-					)
-				}),
-				layout.Rigid(container.VerticalSpace(8)),
-				layout.Rigid(controls),
-				layout.Rigid(container.VerticalSpace(4)),
-				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-					return layout.Flex{
-						Axis:      layout.Horizontal,
-						Alignment: layout.Middle,
-					}.Layout(
-						gtx,
-						container.Expand(s.playbackBar.TimelineElement(th)),
-						layout.Rigid(container.HorizontalSpace(8)),
-						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return primitive.Caption(
-								th,
-								fmt.Sprintf(
-									"%d×%d · 步骤 %d/%d",
-									mazeCols,
-									mazeRows,
-									s.player.Cursor(),
-									s.player.Total(),
-								),
-							)(gtx)
-						}),
-						layout.Rigid(container.HorizontalSpace(th.Spacing.Small)),
-						layout.Rigid(primitive.VerticalDivider(th)),
-						layout.Rigid(container.HorizontalSpace(th.Spacing.Small)),
-						layout.Rigid(s.zoomButton.Element(th)),
-						layout.Rigid(container.HorizontalSpace(th.Spacing.Small)),
-						layout.Rigid(s.themeButton.Element(th)),
-					)
-				}),
-				layout.Rigid(container.VerticalSpace(4)),
-				layout.Rigid(primitive.Body(th, s.statusText())),
-				layout.Rigid(container.VerticalSpace(4)),
-				layout.Rigid(primitive.Caption(th, s.inspectText())),
-				layout.Rigid(container.VerticalSpace(8)),
-				layout.Rigid(primitive.Legend(th, mazeLegendItems(pal))),
-				layout.Rigid(container.VerticalSpace(8)),
-				layout.Flexed(
-					1,
-					func(gtx layout.Context) layout.Dimensions {
-						size := gtx.Constraints.Max
+		return scene.Page{
+			Title:       "迷宫寻路 · BFS",
+			Stats:       s.statsLabels(),
+			Transport:   s.playbackBar.TransportElement(th),
+			Speed:       s.playbackBar.SpeedElement(th),
+			Actions:     editModes,
+			Timeline:    s.playbackBar.TimelineElement(th),
+			Meta:        fmt.Sprintf("%d×%d · 步骤 %d/%d", mazeCols, mazeRows, s.player.Cursor(), s.player.Total()),
+			ZoomButton:  s.zoomButton.Element(th),
+			ThemeButton: s.themeButton.Element(th),
+			Status:      s.statusText(),
+			Inspect:     s.inspectText(),
+			Legend:      primitive.Legend(th, mazeLegendItems(pal)),
+			Canvas: func(gtx layout.Context) layout.Dimensions {
+				return scene.CanvasArea(
+					gtx,
+					&s.camera,
+					func(gtx layout.Context) {
 						s.viewport, s.viewportValid = canvas.FitGrid(
-							image.Rectangle{Max: size},
+							image.Rectangle{Max: gtx.Constraints.Max},
 							mazeCols,
 							mazeRows,
 							gtx.Dp(mazeGapDp),
 						)
-						if size.X > 0 && size.Y > 0 {
-							bounds := image.Rectangle{Max: size}
-							s.camera.SetBounds(bounds, bounds)
-							defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
-							event.Op(gtx.Ops, s.camera.Tag())
-						}
+					},
+					func(gtx layout.Context) layout.Dimensions {
 						return drawMaze(gtx, pal, s.view(), s.camera.Camera)
 					},
-				),
-			)
-		},
-	)
+				)
+			},
+		}.Layout(gtx, th)
+	}
 }
 
 func (s *MazeScene) Name() string {
