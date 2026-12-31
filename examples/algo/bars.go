@@ -7,11 +7,12 @@ import (
 
 	"gioui.org/layout"
 	"gioui.org/op"
-	"gioui.org/op/clip"
-	"gioui.org/op/paint"
 	"gioui.org/unit"
 	"gioui.org/widget/material"
 
+	"github.com/rocwg/gorogio/anim"
+	"github.com/rocwg/gorogio/canvas"
+	"github.com/rocwg/gorogio/draw"
 	"github.com/rocwg/gorogio/style"
 )
 
@@ -40,10 +41,10 @@ type barView struct {
 	selected int
 }
 
-func fitBarsViewport(gtx layout.Context, values []int) (Viewport, bool) {
+func fitBarsViewport(gtx layout.Context, values []int) (canvas.Viewport, bool) {
 	size := gtx.Constraints.Max
 	if size.X <= 0 || size.Y <= 0 || len(values) == 0 {
-		return Viewport{}, false
+		return canvas.Viewport{}, false
 	}
 
 	maxValue := 0
@@ -53,7 +54,7 @@ func fitBarsViewport(gtx layout.Context, values []int) (Viewport, bool) {
 		}
 	}
 	if maxValue <= 0 {
-		return Viewport{}, false
+		return canvas.Viewport{}, false
 	}
 
 	labelSpace := gtx.Dp(labelSpaceDp)
@@ -63,10 +64,10 @@ func fitBarsViewport(gtx layout.Context, values []int) (Viewport, bool) {
 
 	bounds := image.Rect(0, labelSpace, size.X, size.Y)
 	if bounds.Dy() <= 0 {
-		return Viewport{}, false
+		return canvas.Viewport{}, false
 	}
 
-	return fitViewport(
+	return canvas.FitViewport(
 		bounds,
 		len(values),
 		maxValue,
@@ -86,39 +87,39 @@ func drawBars(
 		return layout.Dimensions{Size: size}
 	}
 
-	anim := view.anim
+	swap := view.anim
 	animating := false
 	swapT := 0.0
-	if anim != nil {
-		raw := progress(gtx.Now, anim.start, anim.duration)
-		swapT = easeInOutCubic(raw)
+	if swap != nil {
+		raw := anim.Progress(gtx.Now, swap.start, swap.duration)
+		swapT = anim.EaseInOutCubic(raw)
 		animating = raw < 1 &&
-			anim.i >= 0 && anim.i < len(view.values) &&
-			anim.j >= 0 && anim.j < len(view.values) &&
-			anim.i != anim.j
+			swap.i >= 0 && swap.i < len(view.values) &&
+			swap.j >= 0 && swap.j < len(view.values) &&
+			swap.i != swap.j
 	}
 
 	for i, v := range view.values {
-		if animating && (i == anim.i || i == anim.j) {
+		if animating && (i == swap.i || i == swap.j) {
 			continue
 		}
-		rect := vp.barRectAt(float32(i), v)
-		fillRect(gtx.Ops, rect, barColorAt(i, view))
+		rect := vp.BarRectAt(float32(i), v)
+		draw.FillRect(gtx.Ops, rect, barColorAt(i, view))
 		drawBarLabel(gtx, th, v, rect)
 	}
 
 	if animating {
-		// 交换后 values[anim.j] 是原 anim.i 处的柱子，反之亦然。
-		posToJ := float32(lerp(float64(anim.i), float64(anim.j), swapT))
-		posToI := float32(lerp(float64(anim.j), float64(anim.i), swapT))
+		// 交换后 values[swap.j] 是原 swap.i 处的柱子，反之亦然。
+		posToJ := float32(anim.Lerp(float64(swap.i), float64(swap.j), swapT))
+		posToI := float32(anim.Lerp(float64(swap.j), float64(swap.i), swapT))
 
-		rectA := vp.barRectAt(posToJ, view.values[anim.j])
-		fillRect(gtx.Ops, rectA, barColorAt(anim.j, view))
-		drawBarLabel(gtx, th, view.values[anim.j], rectA)
+		rectA := vp.BarRectAt(posToJ, view.values[swap.j])
+		draw.FillRect(gtx.Ops, rectA, barColorAt(swap.j, view))
+		drawBarLabel(gtx, th, view.values[swap.j], rectA)
 
-		rectB := vp.barRectAt(posToI, view.values[anim.i])
-		fillRect(gtx.Ops, rectB, barColorAt(anim.i, view))
-		drawBarLabel(gtx, th, view.values[anim.i], rectB)
+		rectB := vp.BarRectAt(posToI, view.values[swap.i])
+		draw.FillRect(gtx.Ops, rectB, barColorAt(swap.i, view))
+		drawBarLabel(gtx, th, view.values[swap.i], rectB)
 	}
 
 	return layout.Dimensions{Size: size}
@@ -191,9 +192,4 @@ func drawBarLabel(
 
 	defer op.Offset(image.Pt(x, y)).Push(gtx.Ops).Pop()
 	call.Add(gtx.Ops)
-}
-
-func fillRect(ops *op.Ops, r image.Rectangle, col color.NRGBA) {
-	defer clip.Rect{Min: r.Min, Max: r.Max}.Push(ops).Pop()
-	paint.Fill(ops, col)
 }

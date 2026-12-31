@@ -14,7 +14,9 @@ import (
 	"gioui.org/op"
 	"gioui.org/op/clip"
 
+	"github.com/rocwg/gorogio/anim"
 	"github.com/rocwg/gorogio/application"
+	"github.com/rocwg/gorogio/canvas"
 	"github.com/rocwg/gorogio/component"
 	"github.com/rocwg/gorogio/container"
 	"github.com/rocwg/gorogio/modifier"
@@ -31,6 +33,16 @@ var speedChoices = []struct {
 	{label: "1x", speed: 1},
 	{label: "2x", speed: 2},
 	{label: "4x", speed: 4},
+}
+
+type algorithmChoice struct {
+	title string
+	steps func([]int) []Step
+}
+
+var algorithmChoices = []algorithmChoice{
+	{title: "冒泡排序", steps: BubbleSteps},
+	{title: "插入排序", steps: InsertionSteps},
 }
 
 // 编译期检查
@@ -52,16 +64,18 @@ type AlgoScene struct {
 	selected int
 
 	canvasTag     struct{}
-	viewport      Viewport
+	viewport      canvas.Viewport
 	viewportValid bool
 
-	player *Player
-	now    time.Time
+	algorithmIndex int
+	player         *Player
+	now            time.Time
 
-	playButton   *component.Button
-	stepButton   *component.Button
-	resetButton  *component.Button
-	speedButtons []*component.Button
+	playButton      *component.Button
+	stepButton      *component.Button
+	resetButton     *component.Button
+	algorithmButton *component.Button
+	speedButtons    []*component.Button
 }
 
 // NewAlgoScene 创建带随机数据的场景。
@@ -79,9 +93,9 @@ func newAlgoSceneWithValues(values []int) *AlgoScene {
 		initial:  initial,
 		values:   append([]int(nil), initial...),
 		sorted:   make([]bool, len(initial)),
-		hovered:  noBar,
-		selected: noBar,
-		player:   NewPlayer(BubbleSteps(initial)),
+		hovered:  canvas.NoBar,
+		selected: canvas.NoBar,
+		player:   NewPlayer(algorithmChoices[0].steps(initial)),
 	}
 
 	scene.playButton = component.NewButton("播放/暂停").OnClick(func() {
@@ -89,6 +103,7 @@ func newAlgoSceneWithValues(values []int) *AlgoScene {
 	})
 	scene.stepButton = component.NewButton("单步").OnClick(scene.manualStep)
 	scene.resetButton = component.NewButton("重置").OnClick(scene.reset)
+	scene.algorithmButton = component.NewButton("切换算法").OnClick(scene.toggleAlgorithm)
 
 	for _, choice := range speedChoices {
 		speed := choice.speed
@@ -114,6 +129,7 @@ func (s *AlgoScene) Update(
 	s.playButton.Update(gtx)
 	s.stepButton.Update(gtx)
 	s.resetButton.Update(gtx)
+	s.algorithmButton.Update(gtx)
 	for _, button := range s.speedButtons {
 		button.Update(gtx)
 	}
@@ -138,7 +154,7 @@ func (s *AlgoScene) Update(
 		gtx.Execute(op.InvalidateCmd{At: next})
 	}
 	if s.swapAnim != nil {
-		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(animationFrameGap)})
+		gtx.Execute(op.InvalidateCmd{At: gtx.Now.Add(anim.FrameInterval)})
 	}
 }
 
@@ -155,7 +171,26 @@ func (s *AlgoScene) reset() {
 	s.last = Step{}
 	s.hasLast = false
 	s.swapAnim = nil
-	s.selected = noBar
+	s.selected = canvas.NoBar
+}
+
+func (s *AlgoScene) toggleAlgorithm() {
+	s.setAlgorithm((s.algorithmIndex + 1) % len(algorithmChoices))
+}
+
+func (s *AlgoScene) setAlgorithm(index int) {
+	if index < 0 || index >= len(algorithmChoices) || index == s.algorithmIndex {
+		return
+	}
+	speed := s.player.Speed()
+	s.algorithmIndex = index
+	s.player = NewPlayer(algorithmChoices[index].steps(s.initial))
+	s.player.SetSpeed(s.now, speed)
+	s.reset()
+}
+
+func (s *AlgoScene) algorithm() algorithmChoice {
+	return algorithmChoices[s.algorithmIndex]
 }
 
 func (s *AlgoScene) handleCanvasInput(gtx layout.Context) {
@@ -185,7 +220,7 @@ func (s *AlgoScene) handlePointerEvent(pe pointer.Event) {
 	case pointer.Enter, pointer.Move:
 		s.updateHover(pe.Position)
 	case pointer.Leave, pointer.Cancel:
-		s.hovered = noBar
+		s.hovered = canvas.NoBar
 	case pointer.Press:
 		if pe.Source == pointer.Mouse && pe.Buttons != pointer.ButtonPrimary {
 			return
@@ -200,8 +235,8 @@ func (s *AlgoScene) updateHover(pos f32.Point) {
 
 func (s *AlgoScene) selectAt(pos f32.Point) {
 	index := s.hitTestBar(pos)
-	if index == noBar {
-		s.selected = noBar
+	if index == canvas.NoBar {
+		s.selected = canvas.NoBar
 		return
 	}
 	s.player.Pause()
@@ -211,9 +246,9 @@ func (s *AlgoScene) selectAt(pos f32.Point) {
 
 func (s *AlgoScene) hitTestBar(pos f32.Point) int {
 	if !s.viewportValid {
-		return noBar
+		return canvas.NoBar
 	}
-	return s.viewport.hitTestBar(pos.Round(), s.values)
+	return s.viewport.HitTestBar(pos.Round(), s.values)
 }
 
 func (s *AlgoScene) validBar(index int) bool {
@@ -230,7 +265,7 @@ func (s *AlgoScene) applyStep(step Step, now time.Time) {
 		s.values[step.I], s.values[step.J] = s.values[step.J], s.values[step.I]
 		s.swapAnim = &swapAnimation{
 			start:    now,
-			duration: swapDurationAtSpeed(s.player.Speed()),
+			duration: anim.DurationAtSpeed(baseSwapDuration, s.player.Speed()),
 			i:        step.I,
 			j:        step.J,
 		}
@@ -333,6 +368,7 @@ func (s *AlgoScene) Element(
 				s.playButton.Element(th),
 				s.stepButton.Element(th),
 				s.resetButton.Element(th),
+				s.algorithmButton.Element(th),
 			)
 			for _, button := range s.speedButtons {
 				controls = append(controls, button.Element(th))
@@ -342,7 +378,7 @@ func (s *AlgoScene) Element(
 				Axis: layout.Vertical,
 			}.Layout(
 				gtx,
-				layout.Rigid(primitive.H3(th, "冒泡排序")),
+				layout.Rigid(primitive.H3(th, s.algorithm().title)),
 				layout.Rigid(container.VerticalSpace(8)),
 				layout.Rigid(
 					container.Row(

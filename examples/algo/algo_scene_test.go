@@ -16,6 +16,7 @@ import (
 	"gioui.org/op/clip"
 	"gioui.org/unit"
 
+	"github.com/rocwg/gorogio/canvas"
 	"github.com/rocwg/gorogio/style"
 )
 
@@ -36,7 +37,7 @@ func barCenter(t *testing.T, s *AlgoScene, index int) f32.Point {
 	if index < 0 || index >= len(s.values) {
 		t.Fatalf("bar index %d out of range", index)
 	}
-	r := s.viewport.barRectAt(float32(index), s.values[index])
+	r := s.viewport.BarRectAt(float32(index), s.values[index])
 	return f32.Pt(float32(r.Min.X+r.Max.X)/2, float32(r.Min.Y+r.Max.Y)/2)
 }
 
@@ -251,8 +252,8 @@ func TestAlgoSceneHoverAndLeave(t *testing.T) {
 	}
 
 	s.handlePointerEvent(pointer.Event{Kind: pointer.Move, Position: f32.Pt(0, 0)})
-	if s.hovered != noBar {
-		t.Fatalf("hovered over empty area = %d, want noBar", s.hovered)
+	if s.hovered != canvas.NoBar {
+		t.Fatalf("hovered over empty area = %d, want NoBar", s.hovered)
 	}
 	wantHint := "将指针移到柱子上查看数值，点击柱子暂停并选中"
 	if got := s.inspectText(); got != wantHint {
@@ -261,8 +262,8 @@ func TestAlgoSceneHoverAndLeave(t *testing.T) {
 
 	s.handlePointerEvent(pointer.Event{Kind: pointer.Move, Position: center})
 	s.handlePointerEvent(pointer.Event{Kind: pointer.Leave})
-	if s.hovered != noBar {
-		t.Fatalf("hovered after Leave = %d, want noBar", s.hovered)
+	if s.hovered != canvas.NoBar {
+		t.Fatalf("hovered after Leave = %d, want NoBar", s.hovered)
 	}
 	if got := s.inspectText(); got != wantHint {
 		t.Fatalf("inspectText after Leave = %q, want %q", got, wantHint)
@@ -270,8 +271,8 @@ func TestAlgoSceneHoverAndLeave(t *testing.T) {
 
 	s.handlePointerEvent(pointer.Event{Kind: pointer.Enter, Position: center})
 	s.handlePointerEvent(pointer.Event{Kind: pointer.Cancel})
-	if s.hovered != noBar {
-		t.Fatalf("hovered after Cancel = %d, want noBar", s.hovered)
+	if s.hovered != canvas.NoBar {
+		t.Fatalf("hovered after Cancel = %d, want NoBar", s.hovered)
 	}
 }
 
@@ -296,7 +297,7 @@ func TestAlgoSceneClickBarPausesAndSelects(t *testing.T) {
 		Buttons:  pointer.ButtonSecondary,
 		Position: center,
 	})
-	if !s.player.Playing() || s.selected != noBar {
+	if !s.player.Playing() || s.selected != canvas.NoBar {
 		t.Fatalf(
 			"secondary click: playing=%v selected=%d, want playing and no selection",
 			s.player.Playing(),
@@ -345,16 +346,16 @@ func TestAlgoSceneClickBarPausesAndSelects(t *testing.T) {
 		Buttons:  pointer.ButtonPrimary,
 		Position: f32.Pt(0, 0),
 	})
-	if s.selected != noBar {
-		t.Fatalf("empty canvas click selected = %d, want noBar", s.selected)
+	if s.selected != canvas.NoBar {
+		t.Fatalf("empty canvas click selected = %d, want NoBar", s.selected)
 	}
 	if !s.player.Playing() {
 		t.Fatal("empty canvas click should not pause playback")
 	}
 
 	s.reset()
-	if s.selected != noBar {
-		t.Fatalf("reset selected = %d, want noBar", s.selected)
+	if s.selected != canvas.NoBar {
+		t.Fatalf("reset selected = %d, want NoBar", s.selected)
 	}
 }
 
@@ -394,8 +395,8 @@ func TestAlgoSceneCanvasInputViaRouter(t *testing.T) {
 
 	r.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: f32.Pt(900, 900)})
 	s.handleCanvasInput(gtx)
-	if s.hovered != noBar {
-		t.Fatalf("hovered after routed Leave = %d, want noBar", s.hovered)
+	if s.hovered != canvas.NoBar {
+		t.Fatalf("hovered after routed Leave = %d, want NoBar", s.hovered)
 	}
 }
 
@@ -413,7 +414,7 @@ func TestAlgoSceneHitTestAfterResizeAndDPI(t *testing.T) {
 		{size: image.Pt(1600, 900), scale: 2},
 	}
 
-	var prev Viewport
+	var prev canvas.Viewport
 	for i, tc := range cases {
 		gtx := layout.Context{
 			Constraints: layout.Exact(tc.size),
@@ -443,8 +444,107 @@ func TestAlgoSceneHitTestAfterResizeAndDPI(t *testing.T) {
 				)
 			}
 		}
-		if got := s.hitTestBar(f32.Pt(0, 0)); got != noBar {
-			t.Fatalf("case %d: hit label area = %d, want noBar", i, got)
+		if got := s.hitTestBar(f32.Pt(0, 0)); got != canvas.NoBar {
+			t.Fatalf("case %d: hit label area = %d, want NoBar", i, got)
 		}
+	}
+}
+
+func TestAlgoSceneSwitchAlgorithm(t *testing.T) {
+	input := []int{5, 1, 4, 2, 8}
+	s := newAlgoSceneWithValues(input)
+	t0 := time.Unix(100, 0)
+	s.now = t0
+	s.player.SetSpeed(t0, 2)
+
+	s.manualStep()
+	s.manualStep()
+	if s.swapAnim == nil {
+		t.Fatal("expected swap animation before switching algorithm")
+	}
+	s.selected = 1
+	s.player.Toggle(t0)
+	if !s.player.Playing() {
+		t.Fatal("expected playing before switching algorithm")
+	}
+
+	s.toggleAlgorithm()
+
+	if s.algorithmIndex != 1 || s.algorithm().title != "插入排序" {
+		t.Fatalf("algorithm = %d %q, want 1 插入排序", s.algorithmIndex, s.algorithm().title)
+	}
+	if !slices.Equal(s.player.Steps(), InsertionSteps(input)) {
+		t.Fatal("player steps should switch to insertion sort steps")
+	}
+	if s.player.Cursor() != 0 || s.player.Playing() {
+		t.Fatalf("player after switch: cursor=%d playing=%v", s.player.Cursor(), s.player.Playing())
+	}
+	if s.player.Speed() != 2 {
+		t.Fatalf("speed after switch = %v, want 2", s.player.Speed())
+	}
+	if !slices.Equal(s.values, input) {
+		t.Fatalf("values after switch = %v, want %v", s.values, input)
+	}
+	for i, ok := range s.sorted {
+		if ok {
+			t.Fatalf("sorted[%d] = true after switch, want false", i)
+		}
+	}
+	if s.hasLast || s.last != (Step{}) {
+		t.Fatalf("last step not cleared after switch: %+v (hasLast=%v)", s.last, s.hasLast)
+	}
+	if s.swapAnim != nil {
+		t.Fatal("switch should clear swap animation")
+	}
+	if s.selected != canvas.NoBar {
+		t.Fatalf("selected after switch = %d, want NoBar", s.selected)
+	}
+
+	s.setAlgorithm(99)
+	if s.algorithmIndex != 1 {
+		t.Fatalf("invalid algorithm index changed selection to %d", s.algorithmIndex)
+	}
+
+	s.toggleAlgorithm()
+	if s.algorithmIndex != 0 || s.algorithm().title != "冒泡排序" {
+		t.Fatalf("algorithm after second toggle = %d %q, want 0 冒泡排序", s.algorithmIndex, s.algorithm().title)
+	}
+	if !slices.Equal(s.player.Steps(), BubbleSteps(input)) {
+		t.Fatal("player steps should switch back to bubble sort steps")
+	}
+	if s.player.Speed() != 2 {
+		t.Fatalf("speed after second toggle = %v, want 2", s.player.Speed())
+	}
+}
+
+func TestAlgoSceneInsertionManualStepSorts(t *testing.T) {
+	input := []int{5, 1, 4, 2, 8}
+	s := newAlgoSceneWithValues(input)
+	s.setAlgorithm(1)
+
+	s.manualStep()
+	if s.last != (Step{Kind: MarkSorted, I: 0}) || !s.sorted[0] {
+		t.Fatalf("first insertion step = %+v, sorted=%v", s.last, s.sorted)
+	}
+
+	for !s.player.Done() {
+		s.manualStep()
+	}
+
+	want := append([]int(nil), input...)
+	slices.Sort(want)
+	if !slices.Equal(s.values, want) {
+		t.Fatalf("values = %v, want %v", s.values, want)
+	}
+	for i, ok := range s.sorted {
+		if !ok {
+			t.Fatalf("sorted[%d] = false, want true", i)
+		}
+	}
+	if s.last.Kind != Done {
+		t.Fatalf("last.Kind = %v, want Done", s.last.Kind)
+	}
+	if got := s.statusText(); got != "排序完成" {
+		t.Fatalf("statusText = %q, want 排序完成", got)
 	}
 }

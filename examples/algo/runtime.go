@@ -14,7 +14,7 @@ func Run() {
 	go func() {
 		w := new(app.Window)
 		w.Option(
-			app.Title("Gio: Algo - Bubble Sort"),
+			app.Title("Gio: Algo - Sorting Visualizer"),
 		)
 		err := runWindow(w)
 		if err != nil {

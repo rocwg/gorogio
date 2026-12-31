@@ -9,6 +9,7 @@ import (
 	"gioui.org/op"
 	"gioui.org/unit"
 
+	"github.com/rocwg/gorogio/canvas"
 	"github.com/rocwg/gorogio/style"
 )
 
@@ -33,8 +34,8 @@ func TestDrawBarsAdaptsToSizeAndDPI(t *testing.T) {
 				sorted:   sorted,
 				last:     Step{Kind: Compare, I: 0, J: 1},
 				hasLast:  true,
-				hovered:  noBar,
-				selected: noBar,
+				hovered:  canvas.NoBar,
+				selected: canvas.NoBar,
 			},
 		)
 		if dims.Size != size {
@@ -67,8 +68,8 @@ func TestDrawBarsSwapAnimationRenders(t *testing.T) {
 				last:     last,
 				hasLast:  true,
 				anim:     anim,
-				hovered:  noBar,
-				selected: noBar,
+				hovered:  canvas.NoBar,
+				selected: canvas.NoBar,
 			},
 		)
 		if dims.Size.X <= 0 || dims.Size.Y <= 0 {
@@ -82,8 +83,8 @@ func TestBarColorAtPriority(t *testing.T) {
 		sorted:   []bool{false, true, false, false},
 		last:     Step{Kind: Compare, I: 0, J: 2},
 		hasLast:  true,
-		hovered:  noBar,
-		selected: noBar,
+		hovered:  canvas.NoBar,
+		selected: canvas.NoBar,
 	}
 
 	if got := barColorAt(0, view); got != barCompareColor {

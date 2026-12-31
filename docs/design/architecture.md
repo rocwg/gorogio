@@ -10,6 +10,10 @@ Component (`component/`)
 
 ↓
 
+Canvas / Drawing / Animation (`canvas/`、`draw/`、`anim/`)
+
+↓
+
 Layout & Visual (`container/`、`modifier/`、`primitive/`)
 
 ↓

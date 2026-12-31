@@ -64,3 +64,31 @@ func BubbleSteps(values []int) []Step {
 	steps = append(steps, Step{Kind: Done})
 	return steps
 }
+
+// InsertionSteps 生成插入排序的步骤序列。
+//
+// 使用相邻交换把当前元素插入左侧有序前缀；不修改 values。
+func InsertionSteps(values []int) []Step {
+	n := len(values)
+	a := append([]int(nil), values...)
+	steps := make([]Step, 0, n*n+1)
+
+	if n > 0 {
+		steps = append(steps, Step{Kind: MarkSorted, I: 0})
+	}
+
+	for i := 1; i < n; i++ {
+		for j := i; j > 0; j-- {
+			steps = append(steps, Step{Kind: Compare, I: j - 1, J: j})
+			if a[j-1] <= a[j] {
+				break
+			}
+			a[j-1], a[j] = a[j], a[j-1]
+			steps = append(steps, Step{Kind: Swap, I: j - 1, J: j})
+		}
+		steps = append(steps, Step{Kind: MarkSorted, I: i})
+	}
+
+	steps = append(steps, Step{Kind: Done})
+	return steps
+}
