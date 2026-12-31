@@ -2,7 +2,10 @@ module github.com/rocwg/gorogio
 
 go 1.27
 
-require gioui.org v0.10.3
+require (
+	gioui.org v0.10.3
+	golang.org/x/text v0.45.0
+)
 
 require (
 	gioui.org/shader v1.0.9 // indirect
@@ -12,5 +15,4 @@ require (
 	golang.org/x/image v0.49.0 // indirect
 	golang.org/x/net v0.65.0 // indirect
 	golang.org/x/sys v0.51.0 // indirect
-	golang.org/x/text v0.45.0 // indirect
 )

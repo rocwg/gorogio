@@ -1,0 +1,242 @@
+package main
+
+import (
+	"context"
+	"flag"
+	"image"
+	"image/color"
+	"log"
+	"os"
+	"strings"
+	"time"
+
+	"gioui.org/app"
+	"gioui.org/io/system"
+	"gioui.org/layout"
+	"gioui.org/op"
+	"gioui.org/op/clip"
+	"gioui.org/op/paint"
+	"gioui.org/text"
+	"gioui.org/unit"
+	"gioui.org/widget/material"
+)
+
+const (
+	windowWidth     = unit.Dp(150)
+	windowHeight    = unit.Dp(140)
+	contentMargin   = unit.Dp(10)
+	progressHeight  = unit.Dp(20)
+	refreshInterval = time.Second
+)
+
+var (
+	widgetBackground = color.NRGBA{R: 0x20, G: 0x20, B: 0x20, A: 0xff}
+	labelGreen       = color.NRGBA{R: 0x00, G: 0x80, B: 0x00, A: 0xff}
+	barBackground    = color.NRGBA{R: 0x2c, G: 0x2c, B: 0x2c, A: 0xff}
+	barActive        = color.NRGBA{R: 0x1e, G: 0x88, B: 0xe5, A: 0xff}
+	barInactive      = color.NRGBA{R: 0x80, G: 0x80, B: 0x80, A: 0xff}
+	barTextColor     = color.NRGBA{R: 0xff, G: 0xff, B: 0xff, A: 0xff}
+)
+
+func main() {
+	symbolsFlag := flag.String("symbols", defaultSymbols, "腾讯行情股票代码，逗号分隔")
+	flag.Parse()
+
+	symbols := parseSymbols(*symbolsFlag)
+	if len(symbols) == 0 {
+		log.Fatal("至少需要一个股票代码")
+	}
+
+	go func() {
+		w := new(app.Window)
+		w.Option(
+			app.Title("实时股票价格"),
+			app.Size(windowWidth, windowHeight),
+			app.MinSize(windowWidth, windowHeight),
+			app.MaxSize(windowWidth, windowHeight),
+			app.Decorated(false),
+			app.TopMost(true),
+		)
+		if err := run(w, symbols); err != nil {
+			log.Fatal(err)
+		}
+		os.Exit(0)
+	}()
+	app.Main()
+}
+
+func run(w *app.Window, symbols []string) error {
+	widget := newStockWidget(w, symbols)
+	var ops op.Ops
+	for {
+		switch e := w.Event().(type) {
+		case app.DestroyEvent:
+			return e.Err
+		case app.ViewEvent:
+			if e.Valid() {
+				go applyPlatformWindow(e)
+			}
+		case app.FrameEvent:
+			now := time.Now()
+			widget.update(now)
+			gtx := app.NewContext(&ops, e)
+			widget.draw(gtx, now)
+			e.Frame(gtx.Ops)
+		}
+	}
+}
+
+type fetchResult struct {
+	quotes []stockQuote
+	err    error
+}
+
+type stockWidget struct {
+	window  *app.Window
+	client  *quoteClient
+	symbols []string
+	theme   *material.Theme
+
+	quotes    []stockQuote
+	loaded    bool
+	loadErr   error
+	fetching  bool
+	nextFetch time.Time
+	results   chan fetchResult
+}
+
+func newStockWidget(w *app.Window, symbols []string) *stockWidget {
+	return &stockWidget{
+		window:  w,
+		client:  newQuoteClient(),
+		symbols: symbols,
+		theme:   material.NewTheme(),
+		results: make(chan fetchResult, 1),
+	}
+}
+
+func (w *stockWidget) update(now time.Time) {
+	for draining := true; draining; {
+		select {
+		case res := <-w.results:
+			w.fetching = false
+			w.loaded = true
+			if res.err != nil {
+				w.loadErr = res.err
+				w.quotes = nil
+			} else {
+				w.loadErr = nil
+				w.quotes = res.quotes
+			}
+		default:
+			draining = false
+		}
+	}
+
+	if !w.fetching && (w.nextFetch.IsZero() || !now.Before(w.nextFetch)) {
+		w.startFetch(now)
+	} else if w.fetching && !now.Before(w.nextFetch) {
+		// 网络慢于刷新周期时跳过本轮，等结果回包后继续。
+		w.nextFetch = now.Add(refreshInterval)
+	}
+}
+
+func (w *stockWidget) startFetch(now time.Time) {
+	w.fetching = true
+	w.nextFetch = now.Add(refreshInterval)
+	symbols := append([]string(nil), w.symbols...)
+	go func() {
+		quotes, err := w.client.fetch(context.Background(), symbols)
+		w.results <- fetchResult{quotes: quotes, err: err}
+		w.window.Invalidate()
+	}()
+}
+
+func (w *stockWidget) labelText() string {
+	if !w.loaded {
+		return "加载中..."
+	}
+	if w.loadErr != nil {
+		return "数据获取失败，请检查网络！"
+	}
+	lines := make([]string, 0, len(w.quotes))
+	for _, quote := range w.quotes {
+		lines = append(lines, quote.Name+": "+quote.Price+"元")
+	}
+	return strings.Join(lines, "\n")
+}
+
+func (w *stockWidget) draw(gtx layout.Context, now time.Time) {
+	paint.Fill(gtx.Ops, widgetBackground)
+
+	defer clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops).Pop()
+	system.ActionInputOp(system.ActionMove).Add(gtx.Ops)
+
+	layout.Inset{
+		Top:    contentMargin,
+		Bottom: contentMargin,
+		Left:   contentMargin,
+		Right:  contentMargin,
+	}.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		size := gtx.Constraints.Max
+
+		labelGtx := gtx
+		labelGtx.Constraints.Min = image.Point{}
+		label := material.Label(w.theme, unit.Sp(14), w.labelText())
+		label.Color = labelGreen
+		label.Alignment = text.Start
+		label.LineHeight = unit.Sp(17)
+		label.Layout(labelGtx)
+
+		barHeight := gtx.Dp(progressHeight)
+		if size.Y >= barHeight {
+			barGtx := gtx
+			barGtx.Constraints = layout.Exact(image.Pt(size.X, barHeight))
+			offset := op.Offset(image.Pt(0, size.Y-barHeight)).Push(gtx.Ops)
+			w.layoutProgressBar(barGtx, now)
+			offset.Pop()
+		}
+		return layout.Dimensions{Size: size}
+	})
+
+	if !w.nextFetch.IsZero() {
+		gtx.Execute(op.InvalidateCmd{At: w.nextFetch})
+	}
+}
+
+func (w *stockWidget) layoutProgressBar(gtx layout.Context, now time.Time) layout.Dimensions {
+	size := gtx.Constraints.Max
+	if size.X <= 0 || size.Y <= 0 {
+		return layout.Dimensions{Size: size}
+	}
+
+	status := tradingStatusAt(now)
+	radius := gtx.Dp(unit.Dp(5))
+
+	area := clip.UniformRRect(image.Rectangle{Max: size}, radius).Push(gtx.Ops)
+	paint.Fill(gtx.Ops, barBackground)
+	area.Pop()
+
+	fillWidth := size.X * status.Percent / 100
+	if fillWidth > size.X {
+		fillWidth = size.X
+	}
+	if fillWidth > 0 {
+		fillColor := barInactive
+		if status.Trading {
+			fillColor = barActive
+		}
+		fillArea := clip.UniformRRect(image.Rectangle{Max: image.Pt(fillWidth, size.Y)}, radius).Push(gtx.Ops)
+		paint.Fill(gtx.Ops, fillColor)
+		fillArea.Pop()
+	}
+
+	label := material.Label(w.theme, unit.Sp(11), status.BarText())
+	label.Color = barTextColor
+	label.Alignment = text.Middle
+	label.MaxLines = 1
+	label.Truncator = ""
+	return layout.Center.Layout(gtx, func(gtx layout.Context) layout.Dimensions {
+		return label.Layout(gtx)
+	})
+}
