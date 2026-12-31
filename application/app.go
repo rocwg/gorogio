@@ -2,6 +2,8 @@ package application
 
 import (
 	"gioui.org/layout"
+	"gioui.org/op/clip"
+	"gioui.org/op/paint"
 
 	"github.com/rocwg/gorogio/style"
 )
@@ -36,6 +38,9 @@ func (a *Application) Update(
 func (a *Application) Draw(
 	gtx layout.Context,
 ) {
+	defer clip.Rect{Max: gtx.Constraints.Max}.Push(gtx.Ops).Pop()
+	paint.Fill(gtx.Ops, a.Theme.Palette.Surface)
+
 	//Render
 	root := a.Scene.Element(a.Theme)
 	root(gtx) //最关键

@@ -187,26 +187,22 @@ func (b *Button) Element(
 }
 
 func buttonColors(b *Button, th *style.Theme) (background, foreground color.NRGBA) {
-	palette := th.Material.Palette
-	if b.variant == ButtonPrimary || b.active {
-		background = palette.ContrastBg
-		foreground = palette.ContrastFg
-	} else {
-		background = mixColor(palette.Bg, palette.ContrastBg, 0.12)
-		foreground = palette.ContrastBg
+	p := th.Palette
+	switch {
+	case b.variant == ButtonPrimary:
+		background, foreground = p.Primary, p.PrimaryForeground
+	case b.active:
+		background, foreground = p.PrimaryTint, p.Primary
+	default:
+		background, foreground = p.SurfaceMuted, p.Text
 	}
 	if b.disabled {
-		foreground.A = uint8(uint32(foreground.A) * 38 / 100)
+		if b.variant == ButtonPrimary {
+			foreground = p.PrimaryForeground
+			foreground.A = 160
+		} else {
+			foreground = p.TextDisabled
+		}
 	}
 	return background, foreground
-}
-
-func mixColor(a, b color.NRGBA, t float32) color.NRGBA {
-	inv := 1 - t
-	return color.NRGBA{
-		R: uint8(float32(a.R)*inv + float32(b.R)*t + 0.5),
-		G: uint8(float32(a.G)*inv + float32(b.G)*t + 0.5),
-		B: uint8(float32(a.B)*inv + float32(b.B)*t + 0.5),
-		A: uint8(float32(a.A)*inv + float32(b.A)*t + 0.5),
-	}
 }

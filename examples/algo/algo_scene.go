@@ -468,9 +468,13 @@ func (s *AlgoScene) Element(
 			controls := container.Row(
 				container.Options{Alignment: layout.Middle},
 				playback,
-				container.HorizontalSpace(th.Spacing.Medium),
+				container.HorizontalSpace(th.Spacing.Small),
+				primitive.VerticalDivider(th),
+				container.HorizontalSpace(th.Spacing.Small),
 				s.speedButton.Element(th),
-				container.HorizontalSpace(th.Spacing.Medium),
+				container.HorizontalSpace(th.Spacing.Small),
+				primitive.VerticalDivider(th),
+				container.HorizontalSpace(th.Spacing.Small),
 				dataActions,
 			)
 
@@ -485,7 +489,7 @@ func (s *AlgoScene) Element(
 					}.Layout(
 						gtx,
 						container.Expand(primitive.H3(th, s.algorithm().title)),
-						layout.Rigid(primitive.Body(th, s.statsText())),
+						layout.Rigid(primitive.Caption(th, s.statsText())),
 					)
 				}),
 				layout.Rigid(container.VerticalSpace(8)),
@@ -500,7 +504,7 @@ func (s *AlgoScene) Element(
 						container.Expand(s.timeline.Element(th)),
 						layout.Rigid(container.HorizontalSpace(8)),
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return primitive.Body(
+							return primitive.Caption(
 								th,
 								fmt.Sprintf(
 									"%d 根 · 步骤 %d/%d",
@@ -515,7 +519,7 @@ func (s *AlgoScene) Element(
 				layout.Rigid(container.VerticalSpace(4)),
 				layout.Rigid(primitive.Body(th, s.statusText())),
 				layout.Rigid(container.VerticalSpace(4)),
-				layout.Rigid(primitive.Body(th, s.inspectText())),
+				layout.Rigid(primitive.Caption(th, s.inspectText())),
 				layout.Rigid(container.VerticalSpace(12)),
 				layout.Flexed(
 					1,

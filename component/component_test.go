@@ -106,34 +106,43 @@ func TestButtonDisabledIgnoresClicks(t *testing.T) {
 
 func TestButtonColorsFollowState(t *testing.T) {
 	th := style.NewTheme()
+	p := th.Palette
 
 	primaryBg, primaryFg := buttonColors(NewButton("primary"), th)
-	if primaryBg != th.Material.Palette.ContrastBg || primaryFg != th.Material.Palette.ContrastFg {
-		t.Fatalf("primary colors = %v/%v, want ContrastBg/ContrastFg", primaryBg, primaryFg)
+	if primaryBg != p.Primary || primaryFg != p.PrimaryForeground {
+		t.Fatalf("primary colors = %v/%v, want Primary/PrimaryForeground", primaryBg, primaryFg)
 	}
 
 	secondary := NewButton("secondary").SetVariant(ButtonSecondary)
 	secondaryBg, secondaryFg := buttonColors(secondary, th)
-	if secondaryBg == primaryBg || secondaryFg == primaryFg {
-		t.Fatalf("secondary colors = %v/%v, want distinct from primary", secondaryBg, secondaryFg)
-	}
-	if secondaryFg != th.Material.Palette.ContrastBg {
-		t.Fatalf("secondary foreground = %v, want ContrastBg %v", secondaryFg, th.Material.Palette.ContrastBg)
+	if secondaryBg != p.SurfaceMuted || secondaryFg != p.Text {
+		t.Fatalf("secondary colors = %v/%v, want SurfaceMuted/Text", secondaryBg, secondaryFg)
 	}
 
 	secondary.SetActive(true)
 	activeBg, activeFg := buttonColors(secondary, th)
-	if activeBg != primaryBg || activeFg != primaryFg {
-		t.Fatalf("active secondary colors = %v/%v, want primary colors", activeBg, activeFg)
+	if activeBg != p.PrimaryTint || activeFg != p.Primary {
+		t.Fatalf("active secondary colors = %v/%v, want PrimaryTint/Primary", activeBg, activeFg)
+	}
+	if activeBg == primaryBg || activeFg == primaryFg {
+		t.Fatalf("active colors = %v/%v, want tonal, distinct from primary", activeBg, activeFg)
 	}
 
 	secondary.SetActive(false).SetDisabled(true)
 	disabledBg, disabledFg := buttonColors(secondary, th)
 	if disabledBg != secondaryBg {
-		t.Fatalf("disabled background = %v, want base %v", disabledBg, secondaryBg)
+		t.Fatalf("disabled secondary background = %v, want base %v", disabledBg, secondaryBg)
 	}
-	if disabledFg.A >= secondaryFg.A {
-		t.Fatalf("disabled foreground alpha = %d, want less than %d", disabledFg.A, secondaryFg.A)
+	if disabledFg != p.TextDisabled {
+		t.Fatalf("disabled secondary foreground = %v, want TextDisabled %v", disabledFg, p.TextDisabled)
+	}
+
+	disabledPrimaryBg, disabledPrimaryFg := buttonColors(NewButton("play").SetDisabled(true), th)
+	if disabledPrimaryBg != p.Primary {
+		t.Fatalf("disabled primary background = %v, want Primary %v", disabledPrimaryBg, p.Primary)
+	}
+	if disabledPrimaryFg.A >= primaryFg.A {
+		t.Fatalf("disabled primary foreground alpha = %d, want less than %d", disabledPrimaryFg.A, primaryFg.A)
 	}
 }
 

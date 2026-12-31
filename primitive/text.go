@@ -17,10 +17,12 @@ func H3(
 		gtx layout.Context,
 	) layout.Dimensions {
 
-		return material.H3(
+		label := material.H3(
 			th.Material,
 			value,
-		).Layout(gtx)
+		)
+		label.Color = th.Palette.Text
+		return label.Layout(gtx)
 	}
 }
 
@@ -33,9 +35,29 @@ func Body(
 		gtx layout.Context,
 	) layout.Dimensions {
 
-		return material.Body1(
+		label := material.Body1(
 			th.Material,
 			value,
-		).Layout(gtx)
+		)
+		label.Color = th.Palette.Text
+		return label.Layout(gtx)
+	}
+}
+
+func Caption(
+	th *style.Theme,
+	value string,
+) layout.Widget {
+
+	return func(
+		gtx layout.Context,
+	) layout.Dimensions {
+
+		label := material.Caption(
+			th.Material,
+			value,
+		)
+		label.Color = th.Palette.TextMuted
+		return label.Layout(gtx)
 	}
 }

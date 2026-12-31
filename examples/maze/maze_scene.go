@@ -503,9 +503,13 @@ func (s *MazeScene) Element(th *style.Theme) layout.Widget {
 			controls := container.Row(
 				container.Options{Alignment: layout.Middle},
 				playback,
-				container.HorizontalSpace(th.Spacing.Medium),
+				container.HorizontalSpace(th.Spacing.Small),
+				primitive.VerticalDivider(th),
+				container.HorizontalSpace(th.Spacing.Small),
 				s.speedButton.Element(th),
-				container.HorizontalSpace(th.Spacing.Medium),
+				container.HorizontalSpace(th.Spacing.Small),
+				primitive.VerticalDivider(th),
+				container.HorizontalSpace(th.Spacing.Small),
 				editModes,
 			)
 
@@ -520,7 +524,7 @@ func (s *MazeScene) Element(th *style.Theme) layout.Widget {
 					}.Layout(
 						gtx,
 						container.Expand(primitive.H3(th, "迷宫寻路 · BFS")),
-						layout.Rigid(primitive.Body(th, s.statsText())),
+						layout.Rigid(primitive.Caption(th, s.statsText())),
 					)
 				}),
 				layout.Rigid(container.VerticalSpace(8)),
@@ -535,7 +539,7 @@ func (s *MazeScene) Element(th *style.Theme) layout.Widget {
 						container.Expand(s.timeline.Element(th)),
 						layout.Rigid(container.HorizontalSpace(8)),
 						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
-							return primitive.Body(
+							return primitive.Caption(
 								th,
 								fmt.Sprintf(
 									"%d×%d · 步骤 %d/%d",
@@ -551,7 +555,7 @@ func (s *MazeScene) Element(th *style.Theme) layout.Widget {
 				layout.Rigid(container.VerticalSpace(4)),
 				layout.Rigid(primitive.Body(th, s.statusText())),
 				layout.Rigid(container.VerticalSpace(4)),
-				layout.Rigid(primitive.Body(th, s.inspectText())),
+				layout.Rigid(primitive.Caption(th, s.inspectText())),
 				layout.Rigid(container.VerticalSpace(12)),
 				layout.Flexed(
 					1,
