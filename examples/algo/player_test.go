@@ -81,6 +81,31 @@ func TestPlayerPauseStopsWake(t *testing.T) {
 	}
 }
 
+func TestPlayerPause(t *testing.T) {
+	p := NewPlayer(makeSteps(4))
+	t0 := time.Unix(1_700_000_000, 0)
+
+	p.Toggle(t0)
+	p.Tick(t0)
+
+	p.Pause()
+	if p.Playing() {
+		t.Fatal("player should be paused after Pause")
+	}
+	adv, next, wake := p.Tick(t0.Add(time.Second))
+	if adv != 0 || wake || !next.IsZero() {
+		t.Fatalf("Tick after Pause = (%d, %v, %v), want (0, zero, false)", adv, next, wake)
+	}
+	if p.Cursor() != 1 {
+		t.Fatalf("cursor = %d, want 1", p.Cursor())
+	}
+
+	p.Toggle(t0.Add(time.Second))
+	if !p.Playing() {
+		t.Fatal("Toggle should resume playback after Pause")
+	}
+}
+
 func TestPlayerStepPausesAndAdvances(t *testing.T) {
 	p := NewPlayer(makeSteps(4))
 	t0 := time.Unix(1_700_000_000, 0)

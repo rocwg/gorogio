@@ -5,6 +5,8 @@ import (
 	"math"
 )
 
+const noBar = -1
+
 // Viewport 将柱子下标与数值映射到屏幕像素。
 //
 // 世界坐标：x 为柱下标（浮点以支持交换动画），y 为数值 0..MaxValue。
@@ -79,4 +81,39 @@ func (vp Viewport) barRectAt(pos float32, value int) image.Rectangle {
 		x+vp.BarWidth,
 		vp.Bounds.Max.Y,
 	)
+}
+
+// worldToScreen 将世界坐标（柱位置、数值）映射为屏幕像素。
+func (vp Viewport) worldToScreen(pos, value float32) (x, y float32) {
+	step := float32(vp.BarWidth + vp.Gap)
+	x = float32(vp.Bounds.Min.X) + pos*step
+	y = float32(vp.Bounds.Max.Y)
+	if vp.MaxValue > 0 {
+		y -= value / float32(vp.MaxValue) * float32(vp.Bounds.Dy())
+	}
+	return x, y
+}
+
+// screenToWorld 将屏幕像素逆映射为世界坐标（柱位置、数值）。
+func (vp Viewport) screenToWorld(x, y float32) (pos, value float32) {
+	if step := float32(vp.BarWidth + vp.Gap); step != 0 {
+		pos = (x - float32(vp.Bounds.Min.X)) / step
+	}
+	if vp.MaxValue > 0 && vp.Bounds.Dy() > 0 {
+		value = (float32(vp.Bounds.Max.Y) - y) / float32(vp.Bounds.Dy()) * float32(vp.MaxValue)
+	}
+	return pos, value
+}
+
+// hitTestBar 返回屏幕点命中的柱子下标；未命中返回 noBar。
+func (vp Viewport) hitTestBar(p image.Point, values []int) int {
+	if !p.In(vp.Bounds) {
+		return noBar
+	}
+	for i, v := range values {
+		if p.In(vp.barRectAt(float32(i), v)) {
+			return i
+		}
+	}
+	return noBar
 }

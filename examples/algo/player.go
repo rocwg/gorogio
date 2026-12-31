@@ -77,6 +77,11 @@ func (p *Player) Toggle(now time.Time) {
 	p.next = now
 }
 
+// Pause 暂停播放；未在播放时无操作。
+func (p *Player) Pause() {
+	p.playing = false
+}
+
 // Step 手动前进一步，并暂停播放。
 func (p *Player) Step() (Step, bool) {
 	p.playing = false

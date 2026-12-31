@@ -28,11 +28,14 @@ func TestDrawBarsAdaptsToSizeAndDPI(t *testing.T) {
 		dims := drawBars(
 			gtx,
 			th,
-			values,
-			sorted,
-			Step{Kind: Compare, I: 0, J: 1},
-			true,
-			nil,
+			barView{
+				values:   values,
+				sorted:   sorted,
+				last:     Step{Kind: Compare, I: 0, J: 1},
+				hasLast:  true,
+				hovered:  noBar,
+				selected: noBar,
+			},
 		)
 		if dims.Size != size {
 			t.Fatalf("scale %v: size = %v, want %v", scale, dims.Size, size)
@@ -58,14 +61,51 @@ func TestDrawBarsSwapAnimationRenders(t *testing.T) {
 		dims := drawBars(
 			testGtxAt(t0.Add(offset)),
 			th,
-			values,
-			sorted,
-			last,
-			true,
-			anim,
+			barView{
+				values:   values,
+				sorted:   sorted,
+				last:     last,
+				hasLast:  true,
+				anim:     anim,
+				hovered:  noBar,
+				selected: noBar,
+			},
 		)
 		if dims.Size.X <= 0 || dims.Size.Y <= 0 {
 			t.Fatalf("offset %v: size = %v, want positive", offset, dims.Size)
 		}
+	}
+}
+
+func TestBarColorAtPriority(t *testing.T) {
+	view := barView{
+		sorted:   []bool{false, true, false, false},
+		last:     Step{Kind: Compare, I: 0, J: 2},
+		hasLast:  true,
+		hovered:  noBar,
+		selected: noBar,
+	}
+
+	if got := barColorAt(0, view); got != barCompareColor {
+		t.Fatalf("compare bar color = %v, want %v", got, barCompareColor)
+	}
+	if got := barColorAt(1, view); got != barSortedColor {
+		t.Fatalf("sorted bar color = %v, want %v", got, barSortedColor)
+	}
+	if got := barColorAt(3, view); got != barColor {
+		t.Fatalf("default bar color = %v, want %v", got, barColor)
+	}
+
+	view.selected = 3
+	if got := barColorAt(3, view); got != barSelectedColor {
+		t.Fatalf("selected bar color = %v, want %v", got, barSelectedColor)
+	}
+
+	view.hovered = 2
+	if got := barColorAt(2, view); got != barHoverColor {
+		t.Fatalf("hovered bar color = %v, want %v", got, barHoverColor)
+	}
+	if got := barColorAt(3, view); got != barSelectedColor {
+		t.Fatalf("selected bar should remain selected, got %v", got)
 	}
 }

@@ -4,10 +4,15 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"strconv"
+	"strings"
 	"time"
 
+	"gioui.org/f32"
+	"gioui.org/io/event"
+	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
+	"gioui.org/op/clip"
 
 	"github.com/rocwg/gorogio/application"
 	"github.com/rocwg/gorogio/component"
@@ -33,7 +38,7 @@ var _ application.Scene = (*AlgoScene)(nil)
 
 // AlgoScene
 //
-// M1 场景：支持单步与自动播放。
+// 场景状态：步骤进度、交换动画与柱子交互（悬停、选中）。
 type AlgoScene struct {
 	initial []int
 	values  []int
@@ -42,6 +47,13 @@ type AlgoScene struct {
 	last     Step
 	hasLast  bool
 	swapAnim *swapAnimation
+
+	hovered  int
+	selected int
+
+	canvasTag     struct{}
+	viewport      Viewport
+	viewportValid bool
 
 	player *Player
 	now    time.Time
@@ -64,10 +76,12 @@ func NewAlgoScene() *AlgoScene {
 func newAlgoSceneWithValues(values []int) *AlgoScene {
 	initial := append([]int(nil), values...)
 	scene := &AlgoScene{
-		initial: initial,
-		values:  append([]int(nil), initial...),
-		sorted:  make([]bool, len(initial)),
-		player:  NewPlayer(BubbleSteps(initial)),
+		initial:  initial,
+		values:   append([]int(nil), initial...),
+		sorted:   make([]bool, len(initial)),
+		hovered:  noBar,
+		selected: noBar,
+		player:   NewPlayer(BubbleSteps(initial)),
 	}
 
 	scene.playButton = component.NewButton("播放/暂停").OnClick(func() {
@@ -104,6 +118,8 @@ func (s *AlgoScene) Update(
 		button.Update(gtx)
 	}
 
+	s.handleCanvasInput(gtx)
+
 	advanced, next, wake := s.player.Tick(gtx.Now)
 	if advanced > 0 {
 		start := s.player.Cursor() - advanced
@@ -139,6 +155,69 @@ func (s *AlgoScene) reset() {
 	s.last = Step{}
 	s.hasLast = false
 	s.swapAnim = nil
+	s.selected = noBar
+}
+
+func (s *AlgoScene) handleCanvasInput(gtx layout.Context) {
+	filter := pointer.Filter{
+		Target: &s.canvasTag,
+		Kinds: pointer.Move |
+			pointer.Enter |
+			pointer.Leave |
+			pointer.Cancel |
+			pointer.Press,
+	}
+	for {
+		ev, ok := gtx.Source.Event(filter)
+		if !ok {
+			return
+		}
+		pe, ok := ev.(pointer.Event)
+		if !ok {
+			continue
+		}
+		s.handlePointerEvent(pe)
+	}
+}
+
+func (s *AlgoScene) handlePointerEvent(pe pointer.Event) {
+	switch pe.Kind {
+	case pointer.Enter, pointer.Move:
+		s.updateHover(pe.Position)
+	case pointer.Leave, pointer.Cancel:
+		s.hovered = noBar
+	case pointer.Press:
+		if pe.Source == pointer.Mouse && pe.Buttons != pointer.ButtonPrimary {
+			return
+		}
+		s.selectAt(pe.Position)
+	}
+}
+
+func (s *AlgoScene) updateHover(pos f32.Point) {
+	s.hovered = s.hitTestBar(pos)
+}
+
+func (s *AlgoScene) selectAt(pos f32.Point) {
+	index := s.hitTestBar(pos)
+	if index == noBar {
+		s.selected = noBar
+		return
+	}
+	s.player.Pause()
+	s.selected = index
+	s.hovered = index
+}
+
+func (s *AlgoScene) hitTestBar(pos f32.Point) int {
+	if !s.viewportValid {
+		return noBar
+	}
+	return s.viewport.hitTestBar(pos.Round(), s.values)
+}
+
+func (s *AlgoScene) validBar(index int) bool {
+	return index >= 0 && index < len(s.values)
 }
 
 func (s *AlgoScene) applyStep(step Step, now time.Time) {
@@ -206,6 +285,38 @@ func speedText(speed float64) string {
 	return strconv.FormatFloat(speed, 'f', -1, 64) + "x"
 }
 
+func (s *AlgoScene) inspectText() string {
+	parts := make([]string, 0, 2)
+	if s.validBar(s.selected) {
+		parts = append(
+			parts,
+			fmt.Sprintf("选中 [%d] = %d", s.selected, s.values[s.selected]),
+		)
+	}
+	if s.validBar(s.hovered) {
+		parts = append(
+			parts,
+			fmt.Sprintf("悬停 [%d] = %d", s.hovered, s.values[s.hovered]),
+		)
+	}
+	if len(parts) == 0 {
+		return "将指针移到柱子上查看数值，点击柱子暂停并选中"
+	}
+	return strings.Join(parts, " · ")
+}
+
+func (s *AlgoScene) barView() barView {
+	return barView{
+		values:   s.values,
+		sorted:   s.sorted,
+		last:     s.last,
+		hasLast:  s.hasLast,
+		anim:     s.swapAnim,
+		hovered:  s.hovered,
+		selected: s.selected,
+	}
+}
+
 // Element
 //
 // Scene 生命周期：构建 UI Tree。
@@ -244,19 +355,19 @@ func (s *AlgoScene) Element(
 				),
 				layout.Rigid(container.VerticalSpace(8)),
 				layout.Rigid(primitive.Body(th, s.statusText())),
-				layout.Rigid(container.VerticalSpace(16)),
+				layout.Rigid(container.VerticalSpace(4)),
+				layout.Rigid(primitive.Body(th, s.inspectText())),
+				layout.Rigid(container.VerticalSpace(12)),
 				layout.Flexed(
 					1,
 					func(gtx layout.Context) layout.Dimensions {
-						return drawBars(
-							gtx,
-							th,
-							s.values,
-							s.sorted,
-							s.last,
-							s.hasLast,
-							s.swapAnim,
-						)
+						size := gtx.Constraints.Max
+						if size.X > 0 && size.Y > 0 {
+							defer clip.Rect{Max: size}.Push(gtx.Ops).Pop()
+							event.Op(gtx.Ops, &s.canvasTag)
+						}
+						s.viewport, s.viewportValid = fitBarsViewport(gtx, s.values)
+						return drawBars(gtx, th, s.barView())
 					},
 				),
 			)

@@ -22,25 +22,28 @@ const (
 )
 
 var (
-	barColor        = color.NRGBA{R: 0x90, G: 0xA4, B: 0xAE, A: 0xFF}
-	barCompareColor = color.NRGBA{R: 0xFF, G: 0xB3, B: 0x00, A: 0xFF}
-	barSwapColor    = color.NRGBA{R: 0xF4, G: 0x43, B: 0x36, A: 0xFF}
-	barSortedColor  = color.NRGBA{R: 0x4C, G: 0xAF, B: 0x50, A: 0xFF}
+	barColor         = color.NRGBA{R: 0x90, G: 0xA4, B: 0xAE, A: 0xFF}
+	barCompareColor  = color.NRGBA{R: 0xFF, G: 0xB3, B: 0x00, A: 0xFF}
+	barSwapColor     = color.NRGBA{R: 0xF4, G: 0x43, B: 0x36, A: 0xFF}
+	barSortedColor   = color.NRGBA{R: 0x4C, G: 0xAF, B: 0x50, A: 0xFF}
+	barHoverColor    = color.NRGBA{R: 0x00, G: 0xAC, B: 0xC1, A: 0xFF}
+	barSelectedColor = color.NRGBA{R: 0x7B, G: 0x1F, B: 0xA2, A: 0xFF}
 )
 
-func drawBars(
-	gtx layout.Context,
-	th *style.Theme,
-	values []int,
-	sorted []bool,
-	last Step,
-	hasLast bool,
-	anim *swapAnimation,
-) layout.Dimensions {
+type barView struct {
+	values   []int
+	sorted   []bool
+	last     Step
+	hasLast  bool
+	anim     *swapAnimation
+	hovered  int
+	selected int
+}
 
+func fitBarsViewport(gtx layout.Context, values []int) (Viewport, bool) {
 	size := gtx.Constraints.Max
 	if size.X <= 0 || size.Y <= 0 || len(values) == 0 {
-		return layout.Dimensions{Size: size}
+		return Viewport{}, false
 	}
 
 	maxValue := 0
@@ -50,7 +53,7 @@ func drawBars(
 		}
 	}
 	if maxValue <= 0 {
-		return layout.Dimensions{Size: size}
+		return Viewport{}, false
 	}
 
 	labelSpace := gtx.Dp(labelSpaceDp)
@@ -60,33 +63,47 @@ func drawBars(
 
 	bounds := image.Rect(0, labelSpace, size.X, size.Y)
 	if bounds.Dy() <= 0 {
-		return layout.Dimensions{Size: size}
+		return Viewport{}, false
 	}
 
-	vp := fitViewport(
+	return fitViewport(
 		bounds,
 		len(values),
 		maxValue,
 		gtx.Dp(barGapDp),
-	)
+	), true
+}
 
+func drawBars(
+	gtx layout.Context,
+	th *style.Theme,
+	view barView,
+) layout.Dimensions {
+
+	size := gtx.Constraints.Max
+	vp, ok := fitBarsViewport(gtx, view.values)
+	if !ok {
+		return layout.Dimensions{Size: size}
+	}
+
+	anim := view.anim
 	animating := false
 	swapT := 0.0
 	if anim != nil {
 		raw := progress(gtx.Now, anim.start, anim.duration)
 		swapT = easeInOutCubic(raw)
 		animating = raw < 1 &&
-			anim.i >= 0 && anim.i < len(values) &&
-			anim.j >= 0 && anim.j < len(values) &&
+			anim.i >= 0 && anim.i < len(view.values) &&
+			anim.j >= 0 && anim.j < len(view.values) &&
 			anim.i != anim.j
 	}
 
-	for i, v := range values {
+	for i, v := range view.values {
 		if animating && (i == anim.i || i == anim.j) {
 			continue
 		}
 		rect := vp.barRectAt(float32(i), v)
-		fillRect(gtx.Ops, rect, barColorAt(i, sorted, last, hasLast))
+		fillRect(gtx.Ops, rect, barColorAt(i, view))
 		drawBarLabel(gtx, th, v, rect)
 	}
 
@@ -95,13 +112,13 @@ func drawBars(
 		posToJ := float32(lerp(float64(anim.i), float64(anim.j), swapT))
 		posToI := float32(lerp(float64(anim.j), float64(anim.i), swapT))
 
-		rectA := vp.barRectAt(posToJ, values[anim.j])
-		fillRect(gtx.Ops, rectA, barColorAt(anim.j, sorted, last, hasLast))
-		drawBarLabel(gtx, th, values[anim.j], rectA)
+		rectA := vp.barRectAt(posToJ, view.values[anim.j])
+		fillRect(gtx.Ops, rectA, barColorAt(anim.j, view))
+		drawBarLabel(gtx, th, view.values[anim.j], rectA)
 
-		rectB := vp.barRectAt(posToI, values[anim.i])
-		fillRect(gtx.Ops, rectB, barColorAt(anim.i, sorted, last, hasLast))
-		drawBarLabel(gtx, th, values[anim.i], rectB)
+		rectB := vp.barRectAt(posToI, view.values[anim.i])
+		fillRect(gtx.Ops, rectB, barColorAt(anim.i, view))
+		drawBarLabel(gtx, th, view.values[anim.i], rectB)
 	}
 
 	return layout.Dimensions{Size: size}
@@ -109,28 +126,33 @@ func drawBars(
 
 func barColorAt(
 	index int,
-	sorted []bool,
-	last Step,
-	hasLast bool,
+	view barView,
 ) color.NRGBA {
 
 	col := barColor
 
-	if index < len(sorted) && sorted[index] {
+	if index < len(view.sorted) && view.sorted[index] {
 		col = barSortedColor
 	}
 
-	if hasLast {
-		switch last.Kind {
+	if view.hasLast {
+		switch view.last.Kind {
 		case Compare:
-			if index == last.I || index == last.J {
+			if index == view.last.I || index == view.last.J {
 				col = barCompareColor
 			}
 		case Swap:
-			if index == last.I || index == last.J {
+			if index == view.last.I || index == view.last.J {
 				col = barSwapColor
 			}
 		}
+	}
+
+	if index == view.selected {
+		col = barSelectedColor
+	}
+	if index == view.hovered {
+		col = barHoverColor
 	}
 
 	return col

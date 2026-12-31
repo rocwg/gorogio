@@ -7,8 +7,13 @@ import (
 	"testing"
 	"time"
 
+	"gioui.org/f32"
+	"gioui.org/io/event"
+	"gioui.org/io/input"
+	"gioui.org/io/pointer"
 	"gioui.org/layout"
 	"gioui.org/op"
+	"gioui.org/op/clip"
 	"gioui.org/unit"
 
 	"github.com/rocwg/gorogio/style"
@@ -21,6 +26,18 @@ func testGtxAt(now time.Time) layout.Context {
 		Now:         now,
 		Ops:         new(op.Ops),
 	}
+}
+
+func barCenter(t *testing.T, s *AlgoScene, index int) f32.Point {
+	t.Helper()
+	if !s.viewportValid {
+		t.Fatal("viewport not initialized; render scene first")
+	}
+	if index < 0 || index >= len(s.values) {
+		t.Fatalf("bar index %d out of range", index)
+	}
+	r := s.viewport.barRectAt(float32(index), s.values[index])
+	return f32.Pt(float32(r.Min.X+r.Max.X)/2, float32(r.Min.Y+r.Max.Y)/2)
 }
 
 func TestAlgoSceneManualStepSorts(t *testing.T) {
@@ -214,5 +231,220 @@ func TestAlgoSceneRenders(t *testing.T) {
 	dims := s.Element(th)(testGtxAt(time.Time{}))
 	if dims.Size.X <= 0 || dims.Size.Y <= 0 {
 		t.Fatalf("scene size = %v, want positive", dims.Size)
+	}
+}
+
+func TestAlgoSceneHoverAndLeave(t *testing.T) {
+	th := style.NewTheme()
+	s := newAlgoSceneWithValues([]int{5, 1, 4, 2, 8})
+	s.Element(th)(testGtxAt(time.Time{}))
+
+	target := 3
+	center := barCenter(t, s, target)
+	s.handlePointerEvent(pointer.Event{Kind: pointer.Enter, Position: center})
+	if s.hovered != target {
+		t.Fatalf("hovered = %d, want %d", s.hovered, target)
+	}
+	wantHover := fmt.Sprintf("悬停 [%d] = %d", target, s.values[target])
+	if got := s.inspectText(); got != wantHover {
+		t.Fatalf("inspectText = %q, want %q", got, wantHover)
+	}
+
+	s.handlePointerEvent(pointer.Event{Kind: pointer.Move, Position: f32.Pt(0, 0)})
+	if s.hovered != noBar {
+		t.Fatalf("hovered over empty area = %d, want noBar", s.hovered)
+	}
+	wantHint := "将指针移到柱子上查看数值，点击柱子暂停并选中"
+	if got := s.inspectText(); got != wantHint {
+		t.Fatalf("inspectText = %q, want %q", got, wantHint)
+	}
+
+	s.handlePointerEvent(pointer.Event{Kind: pointer.Move, Position: center})
+	s.handlePointerEvent(pointer.Event{Kind: pointer.Leave})
+	if s.hovered != noBar {
+		t.Fatalf("hovered after Leave = %d, want noBar", s.hovered)
+	}
+	if got := s.inspectText(); got != wantHint {
+		t.Fatalf("inspectText after Leave = %q, want %q", got, wantHint)
+	}
+
+	s.handlePointerEvent(pointer.Event{Kind: pointer.Enter, Position: center})
+	s.handlePointerEvent(pointer.Event{Kind: pointer.Cancel})
+	if s.hovered != noBar {
+		t.Fatalf("hovered after Cancel = %d, want noBar", s.hovered)
+	}
+}
+
+func TestAlgoSceneClickBarPausesAndSelects(t *testing.T) {
+	th := style.NewTheme()
+	s := newAlgoSceneWithValues([]int{5, 1, 4, 2, 8})
+	t0 := time.Unix(100, 0)
+	s.now = t0
+	s.player.Toggle(t0)
+	s.Update(testGtxAt(t0))
+	if !s.player.Playing() {
+		t.Fatal("player should be playing before click")
+	}
+	s.Element(th)(testGtxAt(t0))
+
+	target := 2
+	center := barCenter(t, s, target)
+
+	s.handlePointerEvent(pointer.Event{
+		Kind:     pointer.Press,
+		Source:   pointer.Mouse,
+		Buttons:  pointer.ButtonSecondary,
+		Position: center,
+	})
+	if !s.player.Playing() || s.selected != noBar {
+		t.Fatalf(
+			"secondary click: playing=%v selected=%d, want playing and no selection",
+			s.player.Playing(),
+			s.selected,
+		)
+	}
+
+	s.handlePointerEvent(pointer.Event{
+		Kind:     pointer.Press,
+		Source:   pointer.Mouse,
+		Buttons:  pointer.ButtonPrimary,
+		Position: center,
+	})
+	if s.player.Playing() {
+		t.Fatal("primary click on bar should pause playback")
+	}
+	if s.selected != target || s.hovered != target {
+		t.Fatalf("after click: selected=%d hovered=%d, want %d", s.selected, s.hovered, target)
+	}
+	wantInspect := fmt.Sprintf(
+		"选中 [%d] = %d · 悬停 [%d] = %d",
+		target,
+		s.values[target],
+		target,
+		s.values[target],
+	)
+	if got := s.inspectText(); got != wantInspect {
+		t.Fatalf("inspectText = %q, want %q", got, wantInspect)
+	}
+
+	cursor := s.player.Cursor()
+	s.Update(testGtxAt(t0.Add(2 * baseStepInterval)))
+	if s.player.Cursor() != cursor {
+		t.Fatalf("paused playback advanced cursor %d -> %d", cursor, s.player.Cursor())
+	}
+
+	now := t0.Add(2 * baseStepInterval)
+	s.player.Toggle(now)
+	s.Update(testGtxAt(now))
+	if !s.player.Playing() {
+		t.Fatal("player should be playing after Toggle")
+	}
+	s.handlePointerEvent(pointer.Event{
+		Kind:     pointer.Press,
+		Source:   pointer.Mouse,
+		Buttons:  pointer.ButtonPrimary,
+		Position: f32.Pt(0, 0),
+	})
+	if s.selected != noBar {
+		t.Fatalf("empty canvas click selected = %d, want noBar", s.selected)
+	}
+	if !s.player.Playing() {
+		t.Fatal("empty canvas click should not pause playback")
+	}
+
+	s.reset()
+	if s.selected != noBar {
+		t.Fatalf("reset selected = %d, want noBar", s.selected)
+	}
+}
+
+func TestAlgoSceneCanvasInputViaRouter(t *testing.T) {
+	th := style.NewTheme()
+	s := newAlgoSceneWithValues([]int{5, 1, 4, 2, 8})
+	s.Element(th)(testGtxAt(time.Time{}))
+	target := 3
+	center := barCenter(t, s, target)
+
+	var r input.Router
+	var ops op.Ops
+	area := clip.Rect{Max: image.Pt(800, 400)}.Push(&ops)
+	event.Op(&ops, &s.canvasTag)
+	area.Pop()
+	gtx := testGtxAt(time.Unix(100, 0))
+	gtx.Source = r.Source()
+	s.handleCanvasInput(gtx)
+	r.Frame(&ops)
+
+	r.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: center})
+	s.handleCanvasInput(gtx)
+	if s.hovered != target {
+		t.Fatalf("hovered after routed Move = %d, want %d", s.hovered, target)
+	}
+
+	r.Queue(pointer.Event{
+		Kind:     pointer.Press,
+		Source:   pointer.Mouse,
+		Buttons:  pointer.ButtonPrimary,
+		Position: center,
+	})
+	s.handleCanvasInput(gtx)
+	if s.selected != target {
+		t.Fatalf("selected after routed Press = %d, want %d", s.selected, target)
+	}
+
+	r.Queue(pointer.Event{Kind: pointer.Move, Source: pointer.Mouse, Position: f32.Pt(900, 900)})
+	s.handleCanvasInput(gtx)
+	if s.hovered != noBar {
+		t.Fatalf("hovered after routed Leave = %d, want noBar", s.hovered)
+	}
+}
+
+func TestAlgoSceneHitTestAfterResizeAndDPI(t *testing.T) {
+	th := style.NewTheme()
+	s := newAlgoSceneWithValues([]int{5, 1, 4, 2, 8})
+
+	cases := []struct {
+		size  image.Point
+		scale float32
+	}{
+		{size: image.Pt(800, 400), scale: 1},
+		{size: image.Pt(1200, 600), scale: 2},
+		{size: image.Pt(560, 280), scale: 1},
+		{size: image.Pt(1600, 900), scale: 2},
+	}
+
+	var prev Viewport
+	for i, tc := range cases {
+		gtx := layout.Context{
+			Constraints: layout.Exact(tc.size),
+			Metric:      unit.Metric{PxPerDp: tc.scale, PxPerSp: tc.scale},
+			Ops:         new(op.Ops),
+		}
+		s.Element(th)(gtx)
+		if !s.viewportValid {
+			t.Fatalf("case %d: viewport should be valid", i)
+		}
+		if i > 0 && s.viewport == prev {
+			t.Fatalf("case %d: viewport unchanged after resize/DPI change: %+v", i, s.viewport)
+		}
+		prev = s.viewport
+
+		for _, index := range []int{0, 2, 4} {
+			center := barCenter(t, s, index)
+			if got := s.hitTestBar(center); got != index {
+				t.Fatalf(
+					"case %d (size %v scale %v): hit center of bar %d = %d, want %d",
+					i,
+					tc.size,
+					tc.scale,
+					index,
+					got,
+					index,
+				)
+			}
+		}
+		if got := s.hitTestBar(f32.Pt(0, 0)); got != noBar {
+			t.Fatalf("case %d: hit label area = %d, want noBar", i, got)
+		}
 	}
 }
