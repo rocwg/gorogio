@@ -21,9 +21,12 @@ import (
 	"github.com/rocwg/gorogio/component"
 	"github.com/rocwg/gorogio/container"
 	"github.com/rocwg/gorogio/modifier"
+	"github.com/rocwg/gorogio/playback"
 	"github.com/rocwg/gorogio/primitive"
 	"github.com/rocwg/gorogio/style"
 )
+
+const baseStepInterval = 400 * time.Millisecond
 
 var speedChoices = []float64{1, 2, 4}
 
@@ -63,7 +66,7 @@ type AlgoScene struct {
 	camera canvas.CameraController
 
 	algorithmIndex int
-	player         *Player
+	player         *playback.Player[Step]
 	now            time.Time
 	theme          *style.Theme
 
@@ -94,7 +97,7 @@ func newAlgoSceneWithValues(values []int) *AlgoScene {
 		hovered:  canvas.NoBar,
 		selected: canvas.NoBar,
 		camera:   canvas.NewCameraController(),
-		player:   NewPlayer(algorithmChoices[0].steps(initial)),
+		player:   playback.NewPlayer(algorithmChoices[0].steps(initial), baseStepInterval),
 	}
 
 	scene.playButton = component.NewButton("播放").
@@ -271,7 +274,7 @@ func (s *AlgoScene) replaceDataset(values []int) {
 	initial := append([]int(nil), values...)
 	speed := s.player.Speed()
 	s.initial = initial
-	s.player = NewPlayer(s.algorithm().steps(initial))
+	s.player = playback.NewPlayer(s.algorithm().steps(initial), baseStepInterval)
 	s.player.SetSpeed(s.now, speed)
 	s.reset()
 	s.hovered = canvas.NoBar
@@ -283,7 +286,7 @@ func (s *AlgoScene) setAlgorithm(index int) {
 	}
 	speed := s.player.Speed()
 	s.algorithmIndex = index
-	s.player = NewPlayer(algorithmChoices[index].steps(s.initial))
+	s.player = playback.NewPlayer(algorithmChoices[index].steps(s.initial), baseStepInterval)
 	s.player.SetSpeed(s.now, speed)
 	s.reset()
 }

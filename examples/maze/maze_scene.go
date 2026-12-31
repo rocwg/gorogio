@@ -21,9 +21,12 @@ import (
 	"github.com/rocwg/gorogio/component"
 	"github.com/rocwg/gorogio/container"
 	"github.com/rocwg/gorogio/modifier"
+	"github.com/rocwg/gorogio/playback"
 	"github.com/rocwg/gorogio/primitive"
 	"github.com/rocwg/gorogio/style"
 )
+
+const baseStepInterval = 120 * time.Millisecond
 
 var speedChoices = []float64{1, 2, 4}
 
@@ -70,7 +73,7 @@ type MazeScene struct {
 
 	camera canvas.CameraController
 
-	player *Player
+	player *playback.Player[Step]
 	now    time.Time
 	theme  *style.Theme
 
@@ -108,7 +111,7 @@ func newMazeSceneWith(walls []bool, start, end int) *MazeScene {
 		end:     end,
 		hovered: noCell,
 		camera:  canvas.NewCameraController(),
-		player:  NewPlayer(BFSSteps(wallsCopy, start, end)),
+		player:  playback.NewPlayer(BFSSteps(wallsCopy, start, end), baseStepInterval),
 	}
 
 	scene.playButton = component.NewButton("播放").
@@ -311,7 +314,7 @@ func (s *MazeScene) editCell(index int) {
 
 func (s *MazeScene) rebuildMaze() {
 	speed := s.player.Speed()
-	s.player = NewPlayer(BFSSteps(s.walls, s.start, s.end))
+	s.player = playback.NewPlayer(BFSSteps(s.walls, s.start, s.end), baseStepInterval)
 	s.player.SetSpeed(s.now, speed)
 	s.reset()
 }

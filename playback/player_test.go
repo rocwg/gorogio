@@ -1,22 +1,23 @@
-package main
+package playback
 
 import (
 	"testing"
 	"time"
 )
 
-// makeSteps 生成 n 步测试序列，最后一步为 Done。
-func makeSteps(n int) []Step {
-	steps := make([]Step, n)
-	for i := 0; i < n-1; i++ {
-		steps[i] = Step{Kind: Compare, I: 0, J: i + 1}
+const baseStepInterval = 400 * time.Millisecond
+
+// makeSteps 生成 n 步测试序列。
+func makeSteps(n int) []int {
+	steps := make([]int, n)
+	for i := range steps {
+		steps[i] = i
 	}
-	steps[n-1] = Step{Kind: Done}
 	return steps
 }
 
 func TestPlayerPlaysAndStopsAtDone(t *testing.T) {
-	p := NewPlayer(makeSteps(3))
+	p := NewPlayer(makeSteps(3), baseStepInterval)
 	t0 := time.Unix(1_700_000_000, 0)
 
 	if p.Playing() || p.Done() {
@@ -56,7 +57,7 @@ func TestPlayerPlaysAndStopsAtDone(t *testing.T) {
 }
 
 func TestPlayerPauseStopsWake(t *testing.T) {
-	p := NewPlayer(makeSteps(4))
+	p := NewPlayer(makeSteps(4), baseStepInterval)
 	t0 := time.Unix(1_700_000_000, 0)
 
 	p.Toggle(t0)
@@ -82,7 +83,7 @@ func TestPlayerPauseStopsWake(t *testing.T) {
 }
 
 func TestPlayerPause(t *testing.T) {
-	p := NewPlayer(makeSteps(4))
+	p := NewPlayer(makeSteps(4), baseStepInterval)
 	t0 := time.Unix(1_700_000_000, 0)
 
 	p.Toggle(t0)
@@ -107,7 +108,7 @@ func TestPlayerPause(t *testing.T) {
 }
 
 func TestPlayerStepPausesAndAdvances(t *testing.T) {
-	p := NewPlayer(makeSteps(4))
+	p := NewPlayer(makeSteps(4), baseStepInterval)
 	t0 := time.Unix(1_700_000_000, 0)
 
 	p.Toggle(t0)
@@ -129,7 +130,7 @@ func TestPlayerStepPausesAndAdvances(t *testing.T) {
 }
 
 func TestPlayerReset(t *testing.T) {
-	p := NewPlayer(makeSteps(3))
+	p := NewPlayer(makeSteps(3), baseStepInterval)
 	t0 := time.Unix(1_700_000_000, 0)
 
 	p.Toggle(t0)
@@ -156,7 +157,7 @@ func TestPlayerReset(t *testing.T) {
 }
 
 func TestPlayerSpeed(t *testing.T) {
-	p := NewPlayer(makeSteps(5))
+	p := NewPlayer(makeSteps(5), baseStepInterval)
 	t0 := time.Unix(1_700_000_000, 0)
 
 	p.SetSpeed(t0, 2)
@@ -185,7 +186,7 @@ func TestPlayerSpeed(t *testing.T) {
 }
 
 func TestPlayerCatchUp(t *testing.T) {
-	p := NewPlayer(makeSteps(6))
+	p := NewPlayer(makeSteps(6), baseStepInterval)
 	t0 := time.Unix(1_700_000_000, 0)
 
 	p.Toggle(t0)
@@ -202,7 +203,7 @@ func TestPlayerCatchUp(t *testing.T) {
 }
 
 func TestPlayerSeek(t *testing.T) {
-	p := NewPlayer(makeSteps(5))
+	p := NewPlayer(makeSteps(5), baseStepInterval)
 	t0 := time.Unix(1_700_000_000, 0)
 
 	p.Toggle(t0)
@@ -243,7 +244,7 @@ func TestPlayerSeek(t *testing.T) {
 }
 
 func TestPlayerToggleWhenDone(t *testing.T) {
-	p := NewPlayer(makeSteps(1))
+	p := NewPlayer(makeSteps(1), baseStepInterval)
 	t0 := time.Unix(1_700_000_000, 0)
 
 	p.Toggle(t0)

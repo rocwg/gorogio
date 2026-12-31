@@ -15,6 +15,7 @@ gorogio/
 ├─ container/   # 布局容器（Row / Column / Stack / Flex ...）
 ├─ draw/        # 基础绘制图元
 ├─ modifier/    # 外观修饰器（Padding ...）
+├─ playback/    # 步骤序列回放控制
 ├─ primitive/   # 基础视觉元素（Text / Divider / Icon）
 ├─ style/       # 主题
 ├─ examples/    # 使用 gorogio 库的示例程序

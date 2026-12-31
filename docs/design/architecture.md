@@ -10,7 +10,7 @@ Component (`component/`)
 
 ↓
 
-Canvas / Drawing / Animation (`canvas/`、`draw/`、`anim/`)
+Canvas / Drawing / Animation / Playback (`canvas/`、`draw/`、`anim/`、`playback/`)
 
 ↓
 
