@@ -48,6 +48,141 @@ func TestButtonWithoutHandler(t *testing.T) {
 	b.Update(testGtx())
 }
 
+func TestButtonStateSetters(t *testing.T) {
+	b := NewButton("播放")
+
+	if b.Text() != "播放" || b.Disabled() || b.Active() || b.Variant() != ButtonPrimary || b.Compact() {
+		t.Fatalf(
+			"defaults: text=%q disabled=%v active=%v variant=%v compact=%v",
+			b.Text(),
+			b.Disabled(),
+			b.Active(),
+			b.Variant(),
+			b.Compact(),
+		)
+	}
+
+	if b.SetText("暂停").SetDisabled(true).SetActive(true).
+		SetVariant(ButtonSecondary).SetCompact(true) != b {
+		t.Fatal("state setters should return the button")
+	}
+	if b.Text() != "暂停" || !b.Disabled() || !b.Active() ||
+		b.Variant() != ButtonSecondary || !b.Compact() {
+		t.Fatalf(
+			"updated state: text=%q disabled=%v active=%v variant=%v compact=%v",
+			b.Text(),
+			b.Disabled(),
+			b.Active(),
+			b.Variant(),
+			b.Compact(),
+		)
+	}
+}
+
+func TestButtonDisabledIgnoresClicks(t *testing.T) {
+	b := NewButton("+")
+	clicks := 0
+	b.OnClick(func() { clicks++ })
+
+	b.SetDisabled(true)
+	b.click.Click()
+	b.Update(testGtx())
+	if clicks != 0 {
+		t.Fatalf("disabled click count = %d, want 0", clicks)
+	}
+
+	b.SetDisabled(false)
+	b.Update(testGtx())
+	if clicks != 0 {
+		t.Fatalf("disabled click fired after re-enable: %d", clicks)
+	}
+
+	b.click.Click()
+	b.Update(testGtx())
+	if clicks != 1 {
+		t.Fatalf("click count after re-enable = %d, want 1", clicks)
+	}
+}
+
+func TestButtonColorsFollowState(t *testing.T) {
+	th := style.NewTheme()
+
+	primaryBg, primaryFg := buttonColors(NewButton("primary"), th)
+	if primaryBg != th.Material.Palette.ContrastBg || primaryFg != th.Material.Palette.ContrastFg {
+		t.Fatalf("primary colors = %v/%v, want ContrastBg/ContrastFg", primaryBg, primaryFg)
+	}
+
+	secondary := NewButton("secondary").SetVariant(ButtonSecondary)
+	secondaryBg, secondaryFg := buttonColors(secondary, th)
+	if secondaryBg == primaryBg || secondaryFg == primaryFg {
+		t.Fatalf("secondary colors = %v/%v, want distinct from primary", secondaryBg, secondaryFg)
+	}
+	if secondaryFg != th.Material.Palette.ContrastBg {
+		t.Fatalf("secondary foreground = %v, want ContrastBg %v", secondaryFg, th.Material.Palette.ContrastBg)
+	}
+
+	secondary.SetActive(true)
+	activeBg, activeFg := buttonColors(secondary, th)
+	if activeBg != primaryBg || activeFg != primaryFg {
+		t.Fatalf("active secondary colors = %v/%v, want primary colors", activeBg, activeFg)
+	}
+
+	secondary.SetActive(false).SetDisabled(true)
+	disabledBg, disabledFg := buttonColors(secondary, th)
+	if disabledBg != secondaryBg {
+		t.Fatalf("disabled background = %v, want base %v", disabledBg, secondaryBg)
+	}
+	if disabledFg.A >= secondaryFg.A {
+		t.Fatalf("disabled foreground alpha = %d, want less than %d", disabledFg.A, secondaryFg.A)
+	}
+}
+
+func TestButtonStatesRender(t *testing.T) {
+	th := style.NewTheme()
+	gtx := layout.Context{
+		Constraints: layout.Constraints{Max: image.Pt(200, 80)},
+		Metric:      unit.Metric{PxPerDp: 1, PxPerSp: 1},
+		Ops:         new(op.Ops),
+	}
+
+	normal := NewButton("播放").SetCompact(false).Element(th)(gtx)
+	compact := NewButton("播放").SetCompact(true).Element(th)(gtx)
+	if normal.Size.X <= 0 || normal.Size.Y <= 0 {
+		t.Fatalf("normal button size = %v, want positive", normal.Size)
+	}
+	if compact.Size.Y >= normal.Size.Y || compact.Size.X > normal.Size.X {
+		t.Fatalf("compact size = %v, want smaller than normal %v", compact.Size, normal.Size)
+	}
+	if compact.Size.Y != 32 {
+		t.Fatalf("compact height = %d, want 32dp", compact.Size.Y)
+	}
+	for _, text := range []string{"单步", "算法 冒泡", "起点"} {
+		gtx := gtx
+		gtx.Ops = new(op.Ops)
+		dims := NewButton(text).SetCompact(true).Element(th)(gtx)
+		if dims.Size.Y != compact.Size.Y {
+			t.Fatalf("compact %q size = %v, want height %d", text, dims.Size, compact.Size.Y)
+		}
+		if dims.Size.X < 48 {
+			t.Fatalf("compact %q width = %d, want >= 48dp", text, dims.Size.X)
+		}
+	}
+
+	for name, b := range map[string]*Button{
+		"primary":   NewButton("播放").SetCompact(true),
+		"secondary": NewButton("算法 冒泡").SetVariant(ButtonSecondary).SetCompact(true),
+		"active":    NewButton("起点").SetVariant(ButtonSecondary).SetActive(true).SetCompact(true),
+		"disabled":  NewButton("单步").SetDisabled(true).SetCompact(true),
+	} {
+		gtx := gtx
+		gtx.Ops = new(op.Ops)
+		dims := b.Element(th)(gtx)
+		if dims.Size.X <= 0 || dims.Size.Y <= 0 {
+			t.Fatalf("%s button size = %v, want positive", name, dims.Size)
+		}
+	}
+}
+
 func TestCounter(t *testing.T) {
 	c := NewCounter()
 

@@ -86,7 +86,7 @@ func TestMazeSceneFirstSteps(t *testing.T) {
 	if s.player.Total() != 8 {
 		t.Fatalf("total steps = %d, want 8", s.player.Total())
 	}
-	wantInitial := fmt.Sprintf("共 %d 步 · 速度 1x，点击「播放/暂停」或「单步」开始", s.player.Total())
+	wantInitial := fmt.Sprintf("共 %d 步 · 速度 1x，点击「播放」或「单步」开始", s.player.Total())
 	if got := s.statusText(); got != wantInitial {
 		t.Fatalf("initial statusText = %q, want %q", got, wantInitial)
 	}
@@ -215,7 +215,7 @@ func TestMazeSceneSeekRebuildsState(t *testing.T) {
 		t.Fatalf("stats after seek(0) = %+v, want zero", got)
 	}
 	if got := s.statusText(); got != fmt.Sprintf(
-		"共 %d 步 · 速度 1x，点击「播放/暂停」或「单步」开始",
+		"共 %d 步 · 速度 1x，点击「播放」或「单步」开始",
 		s.player.Total(),
 	) {
 		t.Fatalf("initial status after seek(0) = %q", got)
@@ -716,5 +716,100 @@ func TestMazeSceneRenders(t *testing.T) {
 	}
 	if s.Name() != "maze" {
 		t.Fatalf("Name = %q, want maze", s.Name())
+	}
+}
+
+func TestMazeSceneButtonStates(t *testing.T) {
+	s := newMazeSceneWith(openWalls(), 0, 1)
+	t0 := time.Unix(100, 0)
+	s.now = t0
+	s.syncButtons()
+
+	if s.playButton.Text() != "播放" || s.playButton.Disabled() {
+		t.Fatalf("initial play button: text=%q disabled=%v", s.playButton.Text(), s.playButton.Disabled())
+	}
+	if !s.prevButton.Disabled() || !s.resetButton.Disabled() {
+		t.Fatal("prev/reset should be disabled at start")
+	}
+	if s.stepButton.Disabled() {
+		t.Fatal("step should be enabled at start")
+	}
+	if !s.speedButton.Active() || s.speedButton.Text() != "速度 1x" {
+		t.Fatalf("speed button: active=%v text=%q", s.speedButton.Active(), s.speedButton.Text())
+	}
+	if !s.wallButton.Active() || s.startButton.Active() || s.endButton.Active() {
+		t.Fatalf(
+			"initial edit mode buttons active: wall=%v start=%v end=%v",
+			s.wallButton.Active(),
+			s.startButton.Active(),
+			s.endButton.Active(),
+		)
+	}
+
+	s.setEditMode(editStart)
+	s.syncButtons()
+	if s.wallButton.Active() || !s.startButton.Active() || s.endButton.Active() {
+		t.Fatalf(
+			"start mode buttons active: wall=%v start=%v end=%v",
+			s.wallButton.Active(),
+			s.startButton.Active(),
+			s.endButton.Active(),
+		)
+	}
+	s.setEditMode(editEnd)
+	s.syncButtons()
+	if s.wallButton.Active() || s.startButton.Active() || !s.endButton.Active() {
+		t.Fatalf(
+			"end mode buttons active: wall=%v start=%v end=%v",
+			s.wallButton.Active(),
+			s.startButton.Active(),
+			s.endButton.Active(),
+		)
+	}
+
+	s.cycleSpeed()
+	s.syncButtons()
+	if s.speedButton.Text() != "速度 2x" || !s.speedButton.Active() {
+		t.Fatalf("after speed cycle: active=%v text=%q", s.speedButton.Active(), s.speedButton.Text())
+	}
+
+	s.manualStep()
+	s.syncButtons()
+	if s.prevButton.Disabled() || s.resetButton.Disabled() {
+		t.Fatal("prev/reset should be enabled after stepping")
+	}
+
+	s.player.Toggle(t0)
+	s.syncButtons()
+	if s.playButton.Text() != "暂停" || s.resetButton.Disabled() {
+		t.Fatalf("playing buttons: play=%q resetDisabled=%v", s.playButton.Text(), s.resetButton.Disabled())
+	}
+	s.player.Pause()
+	s.syncButtons()
+	if s.playButton.Text() != "播放" {
+		t.Fatalf("paused play button text = %q, want 播放", s.playButton.Text())
+	}
+
+	for !s.player.Done() {
+		s.manualStep()
+	}
+	s.syncButtons()
+	if !s.playButton.Disabled() || !s.stepButton.Disabled() {
+		t.Fatal("play/step should be disabled at done")
+	}
+	if s.playButton.Text() != "播放" {
+		t.Fatalf("done play button text = %q, want 播放", s.playButton.Text())
+	}
+	if s.prevButton.Disabled() || s.resetButton.Disabled() {
+		t.Fatal("prev/reset should stay enabled at done")
+	}
+
+	s.reset()
+	s.syncButtons()
+	if !s.prevButton.Disabled() || !s.resetButton.Disabled() {
+		t.Fatal("prev/reset should be disabled after reset")
+	}
+	if s.playButton.Disabled() || s.stepButton.Disabled() {
+		t.Fatal("play/step should be enabled after reset")
 	}
 }

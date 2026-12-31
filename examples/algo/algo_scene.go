@@ -91,16 +91,19 @@ func newAlgoSceneWithValues(values []int) *AlgoScene {
 		player:   NewPlayer(algorithmChoices[0].steps(initial)),
 	}
 
-	scene.playButton = component.NewButton("播放/暂停").OnClick(func() {
-		scene.player.Toggle(scene.now)
-	})
-	scene.stepButton = component.NewButton("单步").OnClick(scene.manualStep)
-	scene.prevButton = component.NewButton("上一步").OnClick(scene.stepBack)
-	scene.resetButton = component.NewButton("重置").OnClick(scene.reset)
-	scene.newDataButton = component.NewButton("新数据").OnClick(scene.newData)
-	scene.sizeButton = component.NewButton("规模").OnClick(scene.toggleSize)
-	scene.algorithmButton = component.NewButton("算法").OnClick(scene.toggleAlgorithm)
-	scene.speedButton = component.NewButton("速度").OnClick(scene.cycleSpeed)
+	scene.playButton = component.NewButton("播放").
+		SetVariant(component.ButtonPrimary).
+		SetCompact(true).
+		OnClick(func() {
+			scene.player.Toggle(scene.now)
+		})
+	scene.stepButton = newToolbarButton("单步").OnClick(scene.manualStep)
+	scene.prevButton = newToolbarButton("上一步").OnClick(scene.stepBack)
+	scene.resetButton = newToolbarButton("重置").OnClick(scene.reset)
+	scene.newDataButton = newToolbarButton("新数据").OnClick(scene.newData)
+	scene.sizeButton = newToolbarButton("规模").OnClick(scene.toggleSize)
+	scene.algorithmButton = newToolbarButton("算法").OnClick(scene.toggleAlgorithm)
+	scene.speedButton = newToolbarButton("速度").OnClick(scene.cycleSpeed)
 	scene.timeline = component.NewSlider(0, float64(scene.player.Total()))
 	scene.timeline.OnChange(func(value float64) {
 		scene.seek(int(math.Round(value)))
@@ -116,6 +119,7 @@ func (s *AlgoScene) Update(
 	gtx layout.Context,
 ) {
 	s.now = gtx.Now
+	s.syncButtons()
 
 	s.playButton.Update(gtx)
 	s.prevButton.Update(gtx)
@@ -143,6 +147,8 @@ func (s *AlgoScene) Update(
 		gtx.Now.Sub(s.swapAnim.start) >= s.swapAnim.duration {
 		s.swapAnim = nil
 	}
+
+	s.syncButtons()
 
 	if wake {
 		gtx.Execute(op.InvalidateCmd{At: next})
@@ -182,6 +188,29 @@ func (s *AlgoScene) replayTo(cursor int) {
 func (s *AlgoScene) syncSlider() {
 	s.timeline.SetRange(0, float64(s.player.Total()))
 	s.timeline.SetValue(float64(s.player.Cursor()))
+}
+
+func (s *AlgoScene) syncButtons() {
+	if s.player.Playing() {
+		s.playButton.SetText("暂停")
+	} else {
+		s.playButton.SetText("播放")
+	}
+	s.playButton.SetDisabled(s.player.Done())
+	s.prevButton.SetDisabled(s.player.Cursor() <= 0)
+	s.stepButton.SetDisabled(s.player.Done())
+	s.resetButton.SetDisabled(s.player.Cursor() == 0 && !s.player.Playing())
+	s.speedButton.SetText("速度 " + speedText(s.player.Speed())).SetActive(true)
+	s.sizeButton.SetText(fmt.Sprintf("规模 %d", len(s.values)))
+	s.algorithmButton.
+		SetText("算法 " + strings.TrimSuffix(s.algorithm().title, "排序")).
+		SetActive(true)
+}
+
+func newToolbarButton(text string) *component.Button {
+	return component.NewButton(text).
+		SetVariant(component.ButtonSecondary).
+		SetCompact(true)
 }
 
 func (s *AlgoScene) reset() {
@@ -332,7 +361,7 @@ func (s *AlgoScene) statusText() string {
 
 	if !s.hasLast {
 		return fmt.Sprintf(
-			"共 %d 步 · 速度 %s，点击「播放/暂停」或「单步」开始",
+			"共 %d 步 · 速度 %s，点击「播放」或「单步」开始",
 			s.player.Total(),
 			speed,
 		)
@@ -415,17 +444,34 @@ func (s *AlgoScene) Element(
 	return modifier.Padding(
 		24,
 		func(gtx layout.Context) layout.Dimensions {
-			controls := make([]layout.Widget, 0, 8)
-			controls = append(
-				controls,
+			s.syncButtons()
+
+			playback := container.Row(
+				container.Options{
+					Spacing:   th.Spacing.Small,
+					Alignment: layout.Middle,
+				},
 				s.playButton.Element(th),
 				s.prevButton.Element(th),
 				s.stepButton.Element(th),
 				s.resetButton.Element(th),
+			)
+			dataActions := container.Row(
+				container.Options{
+					Spacing:   th.Spacing.Small,
+					Alignment: layout.Middle,
+				},
 				s.newDataButton.Element(th),
 				s.sizeButton.Element(th),
 				s.algorithmButton.Element(th),
+			)
+			controls := container.Row(
+				container.Options{Alignment: layout.Middle},
+				playback,
+				container.HorizontalSpace(th.Spacing.Medium),
 				s.speedButton.Element(th),
+				container.HorizontalSpace(th.Spacing.Medium),
+				dataActions,
 			)
 
 			return layout.Flex{
@@ -443,15 +489,7 @@ func (s *AlgoScene) Element(
 					)
 				}),
 				layout.Rigid(container.VerticalSpace(8)),
-				layout.Rigid(
-					container.Row(
-						container.Options{
-							Spacing:   th.Spacing.Small,
-							Alignment: layout.Middle,
-						},
-						controls...,
-					),
-				),
+				layout.Rigid(controls),
 				layout.Rigid(container.VerticalSpace(4)),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return layout.Flex{

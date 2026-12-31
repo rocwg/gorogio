@@ -103,20 +103,23 @@ func newMazeSceneWith(walls []bool, start, end int) *MazeScene {
 		player:  NewPlayer(BFSSteps(wallsCopy, start, end)),
 	}
 
-	scene.playButton = component.NewButton("播放/暂停").OnClick(func() {
-		scene.player.Toggle(scene.now)
-	})
-	scene.prevButton = component.NewButton("上一步").OnClick(scene.stepBack)
-	scene.stepButton = component.NewButton("单步").OnClick(scene.manualStep)
-	scene.resetButton = component.NewButton("重置").OnClick(scene.reset)
-	scene.speedButton = component.NewButton("速度").OnClick(scene.cycleSpeed)
-	scene.wallButton = component.NewButton("画墙").OnClick(func() {
+	scene.playButton = component.NewButton("播放").
+		SetVariant(component.ButtonPrimary).
+		SetCompact(true).
+		OnClick(func() {
+			scene.player.Toggle(scene.now)
+		})
+	scene.prevButton = newToolbarButton("上一步").OnClick(scene.stepBack)
+	scene.stepButton = newToolbarButton("单步").OnClick(scene.manualStep)
+	scene.resetButton = newToolbarButton("重置").OnClick(scene.reset)
+	scene.speedButton = newToolbarButton("速度").OnClick(scene.cycleSpeed)
+	scene.wallButton = newToolbarButton("画墙").OnClick(func() {
 		scene.setEditMode(editWall)
 	})
-	scene.startButton = component.NewButton("起点").OnClick(func() {
+	scene.startButton = newToolbarButton("起点").OnClick(func() {
 		scene.setEditMode(editStart)
 	})
-	scene.endButton = component.NewButton("终点").OnClick(func() {
+	scene.endButton = newToolbarButton("终点").OnClick(func() {
 		scene.setEditMode(editEnd)
 	})
 	scene.timeline = component.NewSlider(0, float64(scene.player.Total()))
@@ -132,6 +135,7 @@ func newMazeSceneWith(walls []bool, start, end int) *MazeScene {
 // Update 每一帧处理输入事件、推进播放并请求必要的重绘。
 func (s *MazeScene) Update(gtx layout.Context) {
 	s.now = gtx.Now
+	s.syncButtons()
 
 	s.playButton.Update(gtx)
 	s.prevButton.Update(gtx)
@@ -159,6 +163,8 @@ func (s *MazeScene) Update(gtx layout.Context) {
 		gtx.Now.Sub(s.pulse.start) >= s.pulse.duration {
 		s.pulse = nil
 	}
+
+	s.syncButtons()
 
 	if wake {
 		gtx.Execute(op.InvalidateCmd{At: next})
@@ -198,6 +204,28 @@ func (s *MazeScene) replayTo(cursor int) {
 func (s *MazeScene) syncSlider() {
 	s.timeline.SetRange(0, float64(s.player.Total()))
 	s.timeline.SetValue(float64(s.player.Cursor()))
+}
+
+func (s *MazeScene) syncButtons() {
+	if s.player.Playing() {
+		s.playButton.SetText("暂停")
+	} else {
+		s.playButton.SetText("播放")
+	}
+	s.playButton.SetDisabled(s.player.Done())
+	s.prevButton.SetDisabled(s.player.Cursor() <= 0)
+	s.stepButton.SetDisabled(s.player.Done())
+	s.resetButton.SetDisabled(s.player.Cursor() == 0 && !s.player.Playing())
+	s.speedButton.SetText("速度 " + speedText(s.player.Speed())).SetActive(true)
+	s.wallButton.SetActive(s.mode == editWall)
+	s.startButton.SetActive(s.mode == editStart)
+	s.endButton.SetActive(s.mode == editEnd)
+}
+
+func newToolbarButton(text string) *component.Button {
+	return component.NewButton(text).
+		SetVariant(component.ButtonSecondary).
+		SetCompact(true)
 }
 
 func (s *MazeScene) reset() {
@@ -364,7 +392,7 @@ func (s *MazeScene) statusText() string {
 	speed := speedText(s.player.Speed())
 	if !s.hasLast {
 		return fmt.Sprintf(
-			"共 %d 步 · 速度 %s，点击「播放/暂停」或「单步」开始",
+			"共 %d 步 · 速度 %s，点击「播放」或「单步」开始",
 			s.player.Total(),
 			speed,
 		)
@@ -451,16 +479,35 @@ func (s *MazeScene) Element(th *style.Theme) layout.Widget {
 	return modifier.Padding(
 		24,
 		func(gtx layout.Context) layout.Dimensions {
-			controls := []layout.Widget{
+			s.syncButtons()
+
+			playback := container.Row(
+				container.Options{
+					Spacing:   th.Spacing.Small,
+					Alignment: layout.Middle,
+				},
 				s.playButton.Element(th),
 				s.prevButton.Element(th),
 				s.stepButton.Element(th),
 				s.resetButton.Element(th),
-				s.speedButton.Element(th),
+			)
+			editModes := container.Row(
+				container.Options{
+					Spacing:   th.Spacing.Small,
+					Alignment: layout.Middle,
+				},
 				s.wallButton.Element(th),
 				s.startButton.Element(th),
 				s.endButton.Element(th),
-			}
+			)
+			controls := container.Row(
+				container.Options{Alignment: layout.Middle},
+				playback,
+				container.HorizontalSpace(th.Spacing.Medium),
+				s.speedButton.Element(th),
+				container.HorizontalSpace(th.Spacing.Medium),
+				editModes,
+			)
 
 			return layout.Flex{
 				Axis: layout.Vertical,
@@ -477,15 +524,7 @@ func (s *MazeScene) Element(th *style.Theme) layout.Widget {
 					)
 				}),
 				layout.Rigid(container.VerticalSpace(8)),
-				layout.Rigid(
-					container.Row(
-						container.Options{
-							Spacing:   th.Spacing.Small,
-							Alignment: layout.Middle,
-						},
-						controls...,
-					),
-				),
+				layout.Rigid(controls),
 				layout.Rigid(container.VerticalSpace(4)),
 				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
 					return layout.Flex{
