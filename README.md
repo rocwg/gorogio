@@ -42,6 +42,7 @@ go run ./examples/maze       # 迷宫寻路可视化（BFS，网格编辑与时�
 go run ./examples/dijkstra   # 图最短路可视化（Dijkstra，加权图回放与起终点编辑）
 go run ./examples/life       # 生命游戏可视化（Conway's Game of Life，有限代回放与格子编辑）
 go run ./examples/spring     # 弹簧链连续物理模拟（固定步长积分、拖拽质点、速度切换）
+go run ./examples/elevator   # 电梯调度状态机（楼层呼叫、开关门按钮、事件驱动）
 ```
 
 构建与检查：
