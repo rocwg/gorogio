@@ -15,12 +15,11 @@ gorogio/
 ├─ primitive/    # 基础视觉元素（Text / Divider / Icon）
 ├─ style/        # 主题
 ├─ examples/     # 使用 gorogio 库的示例程序
-├─ docs/
+├─ docs/         # 项目文档
 │  ├─ adr/       # 架构决策记录
-│  ├─ design/    # 架构、设计原则、路线图、冻结稿
-│  └─ reference/# 外部设计参考
-├─ notes/        # 学习笔记与资料归档（Go / Gio 文档、博客、对话记录）
-└─ labs/         # 可运行的学习实验代码（gio/ 与 go/）
+│  └─ design/    # 架构、设计原则、路线图
+├─ notes/        # 学习笔记与资料归档（go/、gio/、logs/、misc/）
+└─ labs/         # 可运行的学习实验代码（gio/、go/）
 ```
 
 `notes/` 和 `labs/` 是学习过程沉淀，不属于库的稳定 API。
@@ -46,6 +45,6 @@ go test ./...
 
 ## 文档
 
-- 设计原则与架构：`docs/design/`
+- 架构与设计原则：`docs/design/`
 - 决策记录：`docs/adr/`
-- 参考资料：`docs/reference/`
+- 索引：`docs/README.md`、`notes/README.md`、`labs/README.md`

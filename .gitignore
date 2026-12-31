@@ -1,6 +1,10 @@
 # Go build
 /bin/
 /obj/
+*.exe
+*.test
+*.out
+coverage.*
 
 # IDE
 .idea/
