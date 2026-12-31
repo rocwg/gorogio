@@ -36,7 +36,7 @@ go run ./examples/hello      # 计数器页面
 go run ./examples/forms      # 表单输入
 go run ./examples/settings   # 设置页面
 go run ./examples/demo       # 容器、修饰器、图元与主题组合
-go run ./examples/algo       # 算法可视化（冒泡排序 / 插入排序）
+go run ./examples/algo       # 算法可视化（冒泡排序 / 插入排序，时间轴回看）
 ```
 
 构建与检查：

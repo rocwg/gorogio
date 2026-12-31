@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"image"
+	"math"
 	"slices"
 	"testing"
 	"time"
@@ -546,5 +547,193 @@ func TestAlgoSceneInsertionManualStepSorts(t *testing.T) {
 	}
 	if got := s.statusText(); got != "排序完成" {
 		t.Fatalf("statusText = %q, want 排序完成", got)
+	}
+}
+
+func TestAlgoSceneSeekRebuildsState(t *testing.T) {
+	input := []int{5, 1, 4, 2, 8, 3, 7}
+	s := newAlgoSceneWithValues(input)
+	t0 := time.Unix(100, 0)
+	s.now = t0
+
+	target := 8
+	for i := 0; i < target; i++ {
+		s.manualStep()
+	}
+	wantValues := append([]int(nil), s.values...)
+	wantSorted := append([]bool(nil), s.sorted...)
+	wantLast := s.last
+	wantHasLast := s.hasLast
+
+	for i := 0; i < 4; i++ {
+		s.manualStep()
+	}
+	s.player.Toggle(t0)
+	if !s.player.Playing() {
+		t.Fatal("expected playing before seek")
+	}
+
+	s.seek(target)
+	if s.player.Cursor() != target || s.player.Playing() {
+		t.Fatalf(
+			"after seek: cursor=%d playing=%v, want %d false",
+			s.player.Cursor(),
+			s.player.Playing(),
+			target,
+		)
+	}
+	if !slices.Equal(s.values, wantValues) {
+		t.Fatalf("values after seek = %v, want %v", s.values, wantValues)
+	}
+	if !slices.Equal(s.sorted, wantSorted) {
+		t.Fatalf("sorted after seek = %v, want %v", s.sorted, wantSorted)
+	}
+	if s.last != wantLast || s.hasLast != wantHasLast {
+		t.Fatalf("last after seek = %+v (hasLast=%v), want %+v %v", s.last, s.hasLast, wantLast, wantHasLast)
+	}
+	if s.swapAnim != nil {
+		t.Fatal("seek should clear swap animation")
+	}
+	if math.Abs(s.timeline.Value()-float64(target)) > 1e-3 {
+		t.Fatalf("timeline value after seek = %v, want %d", s.timeline.Value(), target)
+	}
+
+	s.seek(0)
+	if !slices.Equal(s.values, input) || s.hasLast || s.last != (Step{}) || s.player.Playing() {
+		t.Fatalf(
+			"after seek(0): values=%v last=%+v hasLast=%v playing=%v",
+			s.values,
+			s.last,
+			s.hasLast,
+			s.player.Playing(),
+		)
+	}
+	if got := s.statusText(); got != fmt.Sprintf(
+		"共 %d 步 · 速度 1x，点击「播放/暂停」或「单步」开始",
+		s.player.Total(),
+	) {
+		t.Fatalf("initial status after seek(0) = %q", got)
+	}
+
+	s.seek(s.player.Total())
+	want := append([]int(nil), input...)
+	slices.Sort(want)
+	if !s.player.Done() || s.statusText() != "排序完成" {
+		t.Fatalf("after seek(total): done=%v status=%q", s.player.Done(), s.statusText())
+	}
+	if !slices.Equal(s.values, want) {
+		t.Fatalf("values at end = %v, want %v", s.values, want)
+	}
+	for i, ok := range s.sorted {
+		if !ok {
+			t.Fatalf("sorted[%d] = false at end, want true", i)
+		}
+	}
+	if s.last.Kind != Done {
+		t.Fatalf("last at end = %+v, want Done", s.last)
+	}
+	if math.Abs(s.timeline.Value()-float64(s.player.Total())) > 1e-3 {
+		t.Fatalf("timeline value at end = %v, want %d", s.timeline.Value(), s.player.Total())
+	}
+}
+
+func TestAlgoSceneStepBack(t *testing.T) {
+	input := []int{2, 1}
+	s := newAlgoSceneWithValues(input)
+	t0 := time.Unix(100, 0)
+	s.now = t0
+
+	s.manualStep() // Compare
+	s.manualStep() // Swap
+	if s.swapAnim == nil {
+		t.Fatal("expected swap animation after swap step")
+	}
+
+	s.stepBack()
+	if s.player.Cursor() != 1 || s.player.Playing() {
+		t.Fatalf("after first stepBack: cursor=%d playing=%v, want 1 false", s.player.Cursor(), s.player.Playing())
+	}
+	if s.last != (Step{Kind: Compare, I: 0, J: 1}) || !s.hasLast {
+		t.Fatalf("last after first stepBack = %+v (hasLast=%v), want Compare(0,1)", s.last, s.hasLast)
+	}
+	if !slices.Equal(s.values, input) {
+		t.Fatalf("values after first stepBack = %v, want %v", s.values, input)
+	}
+	if s.swapAnim != nil {
+		t.Fatal("stepBack should clear swap animation")
+	}
+
+	s.stepBack()
+	if s.player.Cursor() != 0 || s.hasLast || s.last != (Step{}) {
+		t.Fatalf("after second stepBack: cursor=%d last=%+v hasLast=%v", s.player.Cursor(), s.last, s.hasLast)
+	}
+	if !slices.Equal(s.values, input) {
+		t.Fatalf("values after second stepBack = %v, want %v", s.values, input)
+	}
+
+	s.stepBack()
+	if s.player.Cursor() != 0 || s.hasLast {
+		t.Fatalf("stepBack at start changed state: cursor=%d hasLast=%v", s.player.Cursor(), s.hasLast)
+	}
+
+	s.player.Toggle(t0)
+	s.stepBack()
+	if s.player.Playing() {
+		t.Fatal("stepBack at start should pause playback")
+	}
+}
+
+func TestAlgoSceneTimelineDragSeeks(t *testing.T) {
+	th := style.NewTheme()
+	initial := []int{5, 1, 4, 2, 8, 3, 7}
+	s := newAlgoSceneWithValues(initial)
+	t0 := time.Unix(100, 0)
+	s.now = t0
+	s.player.Toggle(t0)
+
+	wantCursor := int(math.Round(0.5 * float64(s.player.Total())))
+
+	var r input.Router
+	var ops op.Ops
+	gtx := testGtxAt(t0)
+	gtx.Constraints = layout.Exact(image.Pt(200, 60))
+	gtx.Ops = &ops
+	gtx.Source = r.Source()
+
+	s.timeline.Element(th)(gtx)
+	r.Frame(&ops)
+
+	// material.Slider 左右各留 6px thumb 半径，100px 对应滑轨中点。
+	r.Queue(pointer.Event{
+		Kind:     pointer.Press,
+		Source:   pointer.Mouse,
+		Buttons:  pointer.ButtonPrimary,
+		Position: f32.Pt(100, 24),
+	})
+	s.timeline.Update(gtx)
+
+	if s.player.Cursor() != wantCursor || s.player.Playing() {
+		t.Fatalf(
+			"after timeline drag: cursor=%d playing=%v, want %d false",
+			s.player.Cursor(),
+			s.player.Playing(),
+			wantCursor,
+		)
+	}
+	wantValues, wantSorted, wantLast, wantHasLast := replaySort(initial, s.player.Steps(), wantCursor)
+	if !slices.Equal(s.values, wantValues) {
+		t.Fatalf("values after timeline drag = %v, want %v", s.values, wantValues)
+	}
+	if !slices.Equal(s.sorted, wantSorted) {
+		t.Fatalf("sorted after timeline drag = %v, want %v", s.sorted, wantSorted)
+	}
+	if s.last != wantLast || s.hasLast != wantHasLast {
+		t.Fatalf("last after timeline drag = %+v (hasLast=%v), want %+v %v", s.last, s.hasLast, wantLast, wantHasLast)
+	}
+	if s.swapAnim != nil {
+		t.Fatal("timeline drag should clear swap animation")
+	}
+	if math.Abs(s.timeline.Value()-float64(wantCursor)) > 1e-3 {
+		t.Fatalf("timeline value after drag = %v, want %d", s.timeline.Value(), wantCursor)
 	}
 }

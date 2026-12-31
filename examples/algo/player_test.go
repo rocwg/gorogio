@@ -201,6 +201,47 @@ func TestPlayerCatchUp(t *testing.T) {
 	}
 }
 
+func TestPlayerSeek(t *testing.T) {
+	p := NewPlayer(makeSteps(5))
+	t0 := time.Unix(1_700_000_000, 0)
+
+	p.Toggle(t0)
+	p.Tick(t0)
+	if p.Cursor() != 1 || !p.Playing() {
+		t.Fatalf("before Seek: cursor=%d playing=%v, want 1 true", p.Cursor(), p.Playing())
+	}
+
+	p.Seek(3)
+	if p.Cursor() != 3 || p.Playing() {
+		t.Fatalf("after Seek(3): cursor=%d playing=%v, want 3 false", p.Cursor(), p.Playing())
+	}
+	adv, next, wake := p.Tick(t0.Add(time.Second))
+	if adv != 0 || wake || !next.IsZero() {
+		t.Fatalf("Tick after Seek = (%d, %v, %v), want (0, zero, false)", adv, next, wake)
+	}
+
+	p.Seek(-10)
+	if p.Cursor() != 0 || p.Playing() {
+		t.Fatalf("after Seek(-10): cursor=%d playing=%v, want 0 false", p.Cursor(), p.Playing())
+	}
+
+	p.Seek(99)
+	if p.Cursor() != p.Total() || !p.Done() || p.Playing() {
+		t.Fatalf("after Seek(99): cursor=%d done=%v playing=%v", p.Cursor(), p.Done(), p.Playing())
+	}
+
+	step, ok := p.Step()
+	if ok {
+		t.Fatalf("Step at end after Seek returned %+v, want false", step)
+	}
+
+	p.Seek(2)
+	step, ok = p.Step()
+	if !ok || step != p.Steps()[2] || p.Cursor() != 3 {
+		t.Fatalf("Step after Seek(2) = (%+v, %v), cursor=%d", step, ok, p.Cursor())
+	}
+}
+
 func TestPlayerToggleWhenDone(t *testing.T) {
 	p := NewPlayer(makeSteps(1))
 	t0 := time.Unix(1_700_000_000, 0)

@@ -82,6 +82,19 @@ func (p *Player) Pause() {
 	p.playing = false
 }
 
+// Seek 跳到指定步骤位置并暂停；越界会夹到 [0, Total]。
+func (p *Player) Seek(cursor int) {
+	if cursor < 0 {
+		cursor = 0
+	}
+	if cursor > len(p.steps) {
+		cursor = len(p.steps)
+	}
+	p.cursor = cursor
+	p.playing = false
+	p.next = time.Time{}
+}
+
 // Step 手动前进一步，并暂停播放。
 func (p *Player) Step() (Step, bool) {
 	p.playing = false

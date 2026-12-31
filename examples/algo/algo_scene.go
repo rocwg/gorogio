@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"math/rand/v2"
 	"strconv"
 	"strings"
@@ -72,10 +73,12 @@ type AlgoScene struct {
 	now            time.Time
 
 	playButton      *component.Button
+	prevButton      *component.Button
 	stepButton      *component.Button
 	resetButton     *component.Button
 	algorithmButton *component.Button
 	speedButtons    []*component.Button
+	timeline        *component.Slider
 }
 
 // NewAlgoScene 创建带随机数据的场景。
@@ -102,8 +105,13 @@ func newAlgoSceneWithValues(values []int) *AlgoScene {
 		scene.player.Toggle(scene.now)
 	})
 	scene.stepButton = component.NewButton("单步").OnClick(scene.manualStep)
+	scene.prevButton = component.NewButton("上一步").OnClick(scene.stepBack)
 	scene.resetButton = component.NewButton("重置").OnClick(scene.reset)
 	scene.algorithmButton = component.NewButton("切换算法").OnClick(scene.toggleAlgorithm)
+	scene.timeline = component.NewSlider(0, float64(scene.player.Total()))
+	scene.timeline.OnChange(func(value float64) {
+		scene.seek(int(math.Round(value)))
+	})
 
 	for _, choice := range speedChoices {
 		speed := choice.speed
@@ -127,12 +135,14 @@ func (s *AlgoScene) Update(
 	s.now = gtx.Now
 
 	s.playButton.Update(gtx)
+	s.prevButton.Update(gtx)
 	s.stepButton.Update(gtx)
 	s.resetButton.Update(gtx)
 	s.algorithmButton.Update(gtx)
 	for _, button := range s.speedButtons {
 		button.Update(gtx)
 	}
+	s.timeline.Update(gtx)
 
 	s.handleCanvasInput(gtx)
 
@@ -144,6 +154,7 @@ func (s *AlgoScene) Update(
 			s.applyStep(steps[i], gtx.Now)
 		}
 	}
+	s.syncSlider()
 
 	if s.swapAnim != nil &&
 		gtx.Now.Sub(s.swapAnim.start) >= s.swapAnim.duration {
@@ -162,16 +173,38 @@ func (s *AlgoScene) manualStep() {
 	if step, ok := s.player.Step(); ok {
 		s.applyStep(step, s.now)
 	}
+	s.syncSlider()
+}
+
+func (s *AlgoScene) stepBack() {
+	s.seek(s.player.Cursor() - 1)
+}
+
+func (s *AlgoScene) seek(cursor int) {
+	s.player.Seek(cursor)
+	s.replayTo(s.player.Cursor())
+	s.syncSlider()
+}
+
+func (s *AlgoScene) replayTo(cursor int) {
+	s.values, s.sorted, s.last, s.hasLast = replaySort(
+		s.initial,
+		s.player.Steps(),
+		cursor,
+	)
+	s.swapAnim = nil
+}
+
+func (s *AlgoScene) syncSlider() {
+	s.timeline.SetRange(0, float64(s.player.Total()))
+	s.timeline.SetValue(float64(s.player.Cursor()))
 }
 
 func (s *AlgoScene) reset() {
 	s.player.Reset()
-	copy(s.values, s.initial)
-	clear(s.sorted)
-	s.last = Step{}
-	s.hasLast = false
-	s.swapAnim = nil
+	s.replayTo(0)
 	s.selected = canvas.NoBar
+	s.syncSlider()
 }
 
 func (s *AlgoScene) toggleAlgorithm() {
@@ -362,10 +395,11 @@ func (s *AlgoScene) Element(
 	return modifier.Padding(
 		24,
 		func(gtx layout.Context) layout.Dimensions {
-			controls := make([]layout.Widget, 0, 3+len(s.speedButtons))
+			controls := make([]layout.Widget, 0, 4+len(s.speedButtons))
 			controls = append(
 				controls,
 				s.playButton.Element(th),
+				s.prevButton.Element(th),
 				s.stepButton.Element(th),
 				s.resetButton.Element(th),
 				s.algorithmButton.Element(th),
@@ -389,7 +423,28 @@ func (s *AlgoScene) Element(
 						controls...,
 					),
 				),
-				layout.Rigid(container.VerticalSpace(8)),
+				layout.Rigid(container.VerticalSpace(4)),
+				layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+					return layout.Flex{
+						Axis:      layout.Horizontal,
+						Alignment: layout.Middle,
+					}.Layout(
+						gtx,
+						container.Expand(s.timeline.Element(th)),
+						layout.Rigid(container.HorizontalSpace(8)),
+						layout.Rigid(func(gtx layout.Context) layout.Dimensions {
+							return primitive.Body(
+								th,
+								fmt.Sprintf(
+									"步骤 %d/%d",
+									s.player.Cursor(),
+									s.player.Total(),
+								),
+							)(gtx)
+						}),
+					)
+				}),
+				layout.Rigid(container.VerticalSpace(4)),
 				layout.Rigid(primitive.Body(th, s.statusText())),
 				layout.Rigid(container.VerticalSpace(4)),
 				layout.Rigid(primitive.Body(th, s.inspectText())),
